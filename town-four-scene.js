@@ -7,6 +7,14 @@
   var ASSET = "mocks/town-building-proof/assets/";
   /* Locked bg-town-plaza.jpg is not applied: its painted 6×6 diamond is not the live 8×8. */
   var LOCKED_GUILD = "/kids/assets/art-locked-2026-11-04/derived/building-adventure-guild-cutout.png";
+  var LOCKED_PAINT = {
+    "探險公會": LOCKED_GUILD,
+    "圖書館": "/kids/assets/art-locked-2026-12-05/derived/building-library-cutout.png",
+    "商店": "/kids/assets/art-locked-2026-12-05/derived/building-shop-cutout.png",
+    "銀行": "/kids/assets/art-locked-2026-12-05/derived/building-bank-cutout.png",
+    "健身室": "/kids/assets/art-locked-2026-12-05/derived/building-gym-cutout.png",
+    "農場": "/kids/assets/art-locked-2026-12-05/derived/building-farm-cutout.png"
+  };
   var LOCKED_TOAST = "此格尚未解鎖，暫時不能建造。";
   var MOTION_KEY = "ktTownMotion";
   var MARK_VALID = ASSET + "cell-valid.svg";
@@ -16,6 +24,8 @@
     "健身室": "gym",
     "農場": "farm",
     "商店": "shop",
+    /* No bank SVG. Art off keeps this shop silhouette. Art on uses LOCKED_PAINT. */
+    "銀行": "shop",
     "醫院": "hospital",
     "探險公會": "expedition-guild",
     "工坊": "workshop",
@@ -589,23 +599,27 @@
     return document.documentElement.classList.contains("kt-art-abc");
   }
 
+  function lockedPainted(name) {
+    return artOn() && !!LOCKED_PAINT[name];
+  }
+
   function lockedGuild(name) {
-    return artOn() && name === "探險公會";
+    return lockedPainted(name) && name === "探險公會";
   }
 
   function assetSrc(name, still) {
-    if (lockedGuild(name)) return LOCKED_GUILD;
+    if (lockedPainted(name)) return LOCKED_PAINT[name];
     var id = ASSET_ID[name] || "shop";
     var frozen = still || !motionOn;
     return ASSET + "bldg-" + id + "-iso" + (frozen ? "-still" : "") + ".svg";
   }
 
-  /* The short SVG name sits on the pad. The guild crop is taller than the pad,
-     so the same top:0 would land on the banner. Lift it by the overflow. */
-  function placeGuildCap(cell) {
+  /* The short SVG name sits on the pad. A locked crop is often taller than the pad,
+     so the same top:0 would land on the roof. Lift it by the overflow. */
+  function placeLockedCap(cell) {
     var img = cell.sprite;
     function place() {
-      if (!img.classList.contains("is-locked-guild") || img.hidden || !img.naturalWidth) {
+      if (!img.classList.contains("is-locked-cutout") || img.hidden || !img.naturalWidth) {
         cell.cap.style.top = "";
         return;
       }
@@ -991,9 +1005,11 @@
       var gsrc = assetSrc(ghostDef.name);
       if (cell.ghost.getAttribute("src") !== gsrc) cell.ghost.src = gsrc;
       cell.ghost.alt = "";
+      cell.ghost.classList.toggle("is-locked-cutout", lockedPainted(ghostDef.name));
       cell.ghost.classList.toggle("is-locked-guild", lockedGuild(ghostDef.name));
     } else {
       cell.ghost.hidden = true;
+      cell.ghost.classList.remove("is-locked-cutout");
       cell.ghost.classList.remove("is-locked-guild");
     }
 
@@ -1004,13 +1020,15 @@
       var ssrc = assetSrc(occ.name);
       if (cell.sprite.getAttribute("src") !== ssrc) cell.sprite.src = ssrc;
       cell.sprite.alt = occ.name || "";
+      cell.sprite.classList.toggle("is-locked-cutout", lockedPainted(occ.name));
       cell.sprite.classList.toggle("is-locked-guild", lockedGuild(occ.name));
       cell.cap.hidden = false;
       cell.cap.textContent = occ.name || "";
-      placeGuildCap(cell);
+      placeLockedCap(cell);
     } else {
       cell.sprite.hidden = true;
       cell.sprite.alt = "";
+      cell.sprite.classList.remove("is-locked-cutout");
       cell.sprite.classList.remove("is-locked-guild");
       cell.cap.hidden = true;
       cell.cap.textContent = "";

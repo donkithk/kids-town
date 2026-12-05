@@ -84,9 +84,15 @@ def main() -> int:
         level=8,
         points=800,
     )
-    # Touching 2×2 footprints: gym at (0,0), guild at (2,0). No charge.
+    # Touching 2×2 footprints inside the 8×8. (3,3) stays empty. No charge.
+    # 醫院 stays on the SVG when art preview is on.
     _place(DB_PATH, kid["id"], "健身室", 0, 0)
     _place(DB_PATH, kid["id"], "探險公會", 2, 0)
+    _place(DB_PATH, kid["id"], "圖書館", 4, 0)
+    _place(DB_PATH, kid["id"], "商店", 6, 0)
+    _place(DB_PATH, kid["id"], "農場", 0, 2)
+    _place(DB_PATH, kid["id"], "銀行", 4, 2)
+    _place(DB_PATH, kid["id"], "醫院", 6, 2)
     backend.DB_PATH = DB_PATH
     backend.app.config["TESTING"] = True
     port = resolve_port()

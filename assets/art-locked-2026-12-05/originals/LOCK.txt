@@ -1,0 +1,11 @@
+LOCKED 2026-12-05 — buildings batch 1: library · shop · bank · gym · farm.
+Art lock of the exact 2026-12-04 finals (no re-roll).
+
+SHA-256 (frozen):
+building-library.png  a6c2c21038125fe5e714088d5177e6ed927164180f47da4b7f6bc2cb3bc9af7f  (first take)
+building-shop.png     4d9a9e33ab969a406d81ca631734ef34310afff7567146d63b4fc54bf50624ec  (first take)
+building-bank.png     cf856cdd4f386056b6b2cb96ccf837825172dc7ca7d8020b9bd80b2861fd3da2  (take 3)
+building-gym.png      a8976b21fe321c6a8014804fbdb43336f5233c04bee42ae3af07e1cbababfa64  (take 3)
+building-farm.png     bf9453d908b3d6dd9d74b46b8ffb2e9d54efc3136e02233fde827c2e8dc7ae93  (first take)
+
+Accepted leftovers: farm roof is a plain gable rather than the draft gambrel, plus an extra stone chimney; bank porch/pediment slightly off-centre toward front-left.
