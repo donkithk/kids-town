@@ -1,7 +1,9 @@
-"""Locked A–C art preview. Empty DB only. Does not open kids_town.db for writes.
+"""Locked A–C art preview, plus batch 1 building cutouts.
 
-TC-ART-ABC-01..04 are file and source contracts.
-TC-FE-ART-ABC-01..03 drive /kids/ in Chromium.
+Empty DB only. Does not open kids_town.db for writes.
+
+TC-ART-ABC-01..06 are file and source contracts.
+TC-FE-ART-ABC-01..05 drive /kids/ in Chromium.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from tests.factories import (  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART = os.path.join(REPO, "assets", "art-locked-2026-11-04")
+BATCH1 = os.path.join(REPO, "assets", "art-locked-2026-12-05")
 PROD_DB = os.path.join(REPO, "kids_town.db")
 PROD_SHA256 = "c046fc41e1cf0eb8c5be5ae5a100fd62dfc6390e8c2277a6a84f93002fe3ecfb"
 
@@ -31,6 +34,14 @@ LOCKED_SHA256 = {
     "ui-town-wood-frame.jpg": "a5c8cee063d25580469f4309465ce3c02bbceced9bfcfb306826f315611b1fa2",
     "bg-town-plaza.jpg": "57835c6a555e260d6ed688968866087c420ecbf83767413bf8a2e0f5fd29a388",
     "building-adventure-guild.jpg": "f42e42122f8539b85db1f605939e96375d7e59619053f97af79c6b5dafc410e0",
+}
+
+BATCH1_SHA256 = {
+    "building-library.png": "a6c2c21038125fe5e714088d5177e6ed927164180f47da4b7f6bc2cb3bc9af7f",
+    "building-shop.png": "4d9a9e33ab969a406d81ca631734ef34310afff7567146d63b4fc54bf50624ec",
+    "building-bank.png": "cf856cdd4f386056b6b2cb96ccf837825172dc7ca7d8020b9bd80b2861fd3da2",
+    "building-gym.png": "a8976b21fe321c6a8014804fbdb43336f5233c04bee42ae3af07e1cbababfa64",
+    "building-farm.png": "bf9453d908b3d6dd9d74b46b8ffb2e9d54efc3136e02233fde827c2e8dc7ae93",
 }
 
 KID_USERNAME = "test_art_kid"
@@ -43,6 +54,10 @@ def _sha256(path):
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def _derive():
@@ -157,6 +172,51 @@ def test_static_serves_cutout_and_original_jpeg(client):
     assert jpg.headers.get("Content-Type", "").startswith("image/jpeg")
     denied = client.get("/kids/backend_v2.py")
     assert denied.status_code == 404
+
+
+@pytest.mark.case_id("TC-ART-ABC-06")
+def test_batch1_cutouts_are_locked_pixels(client):
+    """TC-ART-ABC-06 第一批鎖定 PNG 雜湊不變；切圖是透明外框的裁切，沒有重畫。"""
+    _prod_untouched()
+    module = _derive()
+    assert module.LOCKED_BATCH1_SHA256 == BATCH1_SHA256
+    from PIL import Image
+
+    js = open(os.path.join(REPO, "town-four-scene.js"), encoding="utf-8").read()
+    css = open(os.path.join(REPO, "town-four-scene.css"), encoding="utf-8").read()
+    html = open(os.path.join(REPO, "index.html"), encoding="utf-8").read()
+    assert "bg-town-plaza" not in css
+    assert "bg-town-plaza" not in html
+    for name, expected in BATCH1_SHA256.items():
+        src_path = os.path.join(BATCH1, "originals", name)
+        assert _sha256(src_path) == expected, name
+        original = Image.open(src_path).convert("RGBA")
+        assert original.size == (1024, 1024)
+        fresh = module.derive_rgba_cutout(src_path)
+        cut_name = name.replace(".png", "-cutout.png")
+        committed = Image.open(os.path.join(BATCH1, "derived", cut_name)).convert("RGBA")
+        assert fresh.tobytes() == committed.tobytes()
+        bbox = original.getchannel("A").getbbox()
+        assert committed.tobytes() == original.crop(bbox).tobytes()
+        assert committed.size != (1024, 1024)
+        width, height = committed.size
+        pixels = committed.load()
+        assert pixels[0, 0][3] == 0
+        assert pixels[width - 1, 0][3] == 0
+        assert pixels[0, height - 1][3] == 0
+        assert pixels[width - 1, height - 1][3] == 0
+        assert cut_name in js
+        assert cut_name not in css
+        assert cut_name not in html
+        served = client.get("/kids/assets/art-locked-2026-12-05/derived/" + cut_name)
+        assert served.status_code == 200, name
+        assert served.data[:8] == b"\x89PNG\r\n\x1a\n"
+        original_http = client.get("/kids/assets/art-locked-2026-12-05/originals/" + name)
+        assert original_http.status_code == 200, name
+        assert _sha256_bytes(original_http.data) == expected
+    assert '"銀行": "shop"' in js
+    assert "building-hospital-cutout" not in js
+    assert "building-workshop-cutout" not in js
 
 
 def _preview_server_module():
@@ -302,6 +362,11 @@ def art_base_url(tmp_path_factory):
     )
     _place(dst, kid["id"], "健身室", 0, 0)
     _place(dst, kid["id"], "探險公會", 2, 0)
+    _place(dst, kid["id"], "圖書館", 4, 0)
+    _place(dst, kid["id"], "商店", 6, 0)
+    _place(dst, kid["id"], "農場", 0, 2)
+    _place(dst, kid["id"], "銀行", 4, 2)
+    _place(dst, kid["id"], "醫院", 6, 2)
     port = _free_port()
     log_path = dst + ".server.log"
     logf = open(log_path, "w", encoding="utf-8")
@@ -571,7 +636,7 @@ def test_menu_stays_on_stage_and_footer_still_navigates(page, art_base_url):
 
 @pytest.mark.case_id("TC-FE-ART-ABC-03")
 def test_guild_cutout_has_no_cream_and_keeps_name(page, art_base_url):
-    """TC-FE-ART-ABC-03 探險公會用去背圖，名字仍是 DOM，健身室仍是舊 SVG。"""
+    """TC-FE-ART-ABC-03 探險公會用去背圖，名字仍是 DOM，醫院仍是舊 SVG。"""
     _login(page, art_base_url, "?art=abc")
     page.wait_for_function(
         """() => {
@@ -592,8 +657,8 @@ def test_guild_cutout_has_no_cream_and_keeps_name(page, art_base_url):
           const pad = img.closest('.pad');
           const shadow = pad.querySelector('[data-contact-shadow]');
           const cap = pad.querySelector('.cap');
-          const gym = [...document.querySelectorAll('#townMap .sprite')].find((node) => {
-            return (node.getAttribute('src') || '').indexOf('bldg-gym') !== -1;
+          const hospital = [...document.querySelectorAll('#townMap .sprite')].find((node) => {
+            return (node.alt || '') === '醫院';
           });
           return {
             src: img.getAttribute('src') || '',
@@ -602,7 +667,7 @@ def test_guild_cutout_has_no_cream_and_keeps_name(page, art_base_url):
             alpha: corner[3],
             cap: cap ? cap.textContent : '',
             shadow: !!(shadow && !shadow.hidden),
-            gym: gym ? gym.getAttribute('src') : ''
+            hospital: hospital ? hospital.getAttribute('src') : ''
           };
         }"""
     )
@@ -611,5 +676,89 @@ def test_guild_cutout_has_no_cream_and_keeps_name(page, art_base_url):
     assert sample["alpha"] == 0
     assert sample["cap"] == "探險公會"
     assert sample["shadow"] is True
-    assert "bldg-gym-iso" in sample["gym"]
-    assert "cutout" not in sample["gym"]
+    assert "bldg-hospital-iso" in sample["hospital"]
+    assert "cutout" not in sample["hospital"]
+
+
+def _sprite_report(page):
+    page.wait_for_function(
+        """() => {
+          const names = ['圖書館', '商店', '銀行', '健身室', '農場', '探險公會', '醫院'];
+          return names.every((name) => {
+            const img = document.querySelector('#townMap .sprite[alt="' + name + '"]');
+            return img && img.complete && img.naturalWidth > 0;
+          });
+        }""",
+        timeout=8000,
+    )
+    return page.evaluate(
+        """() => {
+          const names = ['圖書館', '商店', '銀行', '健身室', '農場', '探險公會', '醫院'];
+          const out = {};
+          names.forEach((name) => {
+            const img = document.querySelector('#townMap .sprite[alt="' + name + '"]');
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth;
+            canvas.height = img.naturalHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const corner = ctx.getImageData(0, 0, 1, 1).data;
+            const pad = img.closest('.pad');
+            const shadow = pad.querySelector('[data-contact-shadow]');
+            const cap = pad.querySelector('.cap');
+            out[name] = {
+              src: img.getAttribute('src') || '',
+              alpha: corner[3],
+              cap: cap ? cap.textContent : '',
+              shadow: !!(shadow && !shadow.hidden),
+              cutout: img.classList.contains('is-locked-cutout'),
+              guild: img.classList.contains('is-locked-guild')
+            };
+          });
+          return out;
+        }"""
+    )
+
+
+@pytest.mark.case_id("TC-FE-ART-ABC-05")
+def test_batch1_sprites_follow_art_toggle(page, art_base_url):
+    """TC-FE-ART-ABC-05 預覽開啟時五座用鎖定切圖；關閉時回到舊 SVG。銀行關閉時仍是商店 SVG。"""
+    _login(page, art_base_url, "?art=abc")
+    on = _sprite_report(page)
+    expected = {
+        "圖書館": "building-library-cutout.png",
+        "商店": "building-shop-cutout.png",
+        "銀行": "building-bank-cutout.png",
+        "健身室": "building-gym-cutout.png",
+        "農場": "building-farm-cutout.png",
+        "探險公會": "building-adventure-guild-cutout.png",
+    }
+    for name, token in expected.items():
+        assert token in on[name]["src"], on[name]
+        assert "bldg-" not in on[name]["src"]
+        assert on[name]["alpha"] == 0
+        assert on[name]["cap"] == name
+        assert on[name]["shadow"] is True
+        assert on[name]["cutout"] is True
+    assert on["探險公會"]["guild"] is True
+    assert on["銀行"]["guild"] is False
+    assert "bldg-shop" not in on["銀行"]["src"]
+    assert "bldg-hospital-iso" in on["醫院"]["src"]
+    assert on["醫院"]["cutout"] is False
+    assert "cutout" not in on["醫院"]["src"]
+
+    page.goto(f"{art_base_url}/kids/?art=off")
+    page.locator("#townMap").wait_for(state="visible", timeout=8000)
+    off = _sprite_report(page)
+    assert "bldg-library-iso" in off["圖書館"]["src"]
+    assert "bldg-shop-iso" in off["商店"]["src"]
+    assert "bldg-shop-iso" in off["銀行"]["src"]
+    assert "building-bank" not in off["銀行"]["src"]
+    assert "bldg-gym-iso" in off["健身室"]["src"]
+    assert "bldg-farm-iso" in off["農場"]["src"]
+    assert "bldg-expedition-guild" in off["探險公會"]["src"]
+    assert "bldg-hospital-iso" in off["醫院"]["src"]
+    for name, row in off.items():
+        assert "cutout" not in row["src"], name
+        assert row["cutout"] is False
+        assert row["cap"] == name

@@ -302,9 +302,11 @@ html.kt-art-abc #townMap .tools {
   pointer-events: none;
 }
 
-/* Locked guild cutout is taller than the 240×210 slot. Width stays one pad.
+/* Locked cutouts are taller than the 240×210 slot. Width stays one pad.
    The bottom of the crop is the stone plinth, so bottom:0 is the contact.
-   The CSS contact shadow is unchanged. */
+   The CSS contact shadow is unchanged. Guild keeps is-locked-guild as well. */
+html.kt-art-abc #townMap .pad > .sprite.is-locked-cutout,
+html.kt-art-abc #townMap .pad > .ghost.is-locked-cutout,
 html.kt-art-abc #townMap .pad > .sprite.is-locked-guild,
 html.kt-art-abc #townMap .pad > .ghost.is-locked-guild {
   aspect-ratio: auto;
