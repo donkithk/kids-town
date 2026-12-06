@@ -13,7 +13,12 @@
     "商店": "/kids/assets/art-locked-2026-12-05/derived/building-shop-cutout.png",
     "銀行": "/kids/assets/art-locked-2026-12-05/derived/building-bank-cutout.png",
     "健身室": "/kids/assets/art-locked-2026-12-05/derived/building-gym-cutout.png",
-    "農場": "/kids/assets/art-locked-2026-12-05/derived/building-farm-cutout.png"
+    "農場": "/kids/assets/art-locked-2026-12-05/derived/building-farm-cutout.png",
+    "醫院": "/kids/assets/art-locked-2026-12-06/derived/building-hospital-cutout.png",
+    "工坊": "/kids/assets/art-locked-2026-12-06/derived/building-workshop-cutout.png",
+    "燈塔": "/kids/assets/art-locked-2026-12-06/derived/building-lighthouse-cutout.png",
+    "競技場": "/kids/assets/art-locked-2026-12-06/derived/building-arena-cutout.png",
+    "天文台": "/kids/assets/art-locked-2026-12-06/derived/building-observatory-cutout.png"
   };
   var LOCKED_TOAST = "此格尚未解鎖，暫時不能建造。";
   var MOTION_KEY = "ktTownMotion";

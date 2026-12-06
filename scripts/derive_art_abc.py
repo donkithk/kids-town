@@ -23,13 +23,15 @@ Originals are never rewritten.
 Thresholds are color distances measured on the JPEGs (cream vs wood /
 stone), not footprint, anchor, or shadow numbers.
 
-2026-12-05 batch 1 PNGs (library, shop, bank, gym, farm):
+2026-12-05 batch 1 PNGs (library, shop, bank, gym, farm) and
+2026-12-06 batch 2 PNGs (hospital, workshop, lighthouse, arena, observatory):
 
   Each file is already 1024×1024 RGBA with a transparent field. The cream
   flood is not used: the corner color is black, and a black distance flood
-  would eat dark stone. derived/building-*-cutout.png is the alpha bounding
-  box only, the same last step as the guild, so the sprite is the building
-  rather than a transparent square. Painted pixels are copied, not redrawn.
+  would eat dark stone and timber. derived/building-*-cutout.png is the
+  alpha bounding box only, the same last step as the guild, so the sprite
+  is the building rather than a transparent square. Painted pixels are
+  copied, not redrawn.
 """
 from __future__ import annotations
 
@@ -66,6 +68,18 @@ LOCKED_BATCH1_SHA256 = {
     "building-bank.png": "cf856cdd4f386056b6b2cb96ccf837825172dc7ca7d8020b9bd80b2861fd3da2",
     "building-gym.png": "a8976b21fe321c6a8014804fbdb43336f5233c04bee42ae3af07e1cbababfa64",
     "building-farm.png": "bf9453d908b3d6dd9d74b46b8ffb2e9d54efc3136e02233fde827c2e8dc7ae93",
+}
+
+BATCH2 = os.path.join(ROOT, "assets", "art-locked-2026-12-06")
+BATCH2_ORIGINAL = os.path.join(BATCH2, "originals")
+BATCH2_DERIVED = os.path.join(BATCH2, "derived")
+
+LOCKED_BATCH2_SHA256 = {
+    "building-hospital.png": "b451b4681702a824183d5f20e0e72fa5c279240260308636d88a1b32adb35cdc",
+    "building-workshop.png": "d1b0f255f8e885f4b7fcf90c4833fd9205cd0c7581e1b200368b4e0c5bc33745",
+    "building-lighthouse.png": "c15e84316aef804b3b1a79ca7970156b7244d242d49c4a6cbed1fe075a39d9d5",
+    "building-arena.png": "263e6821461ee97b97ee7c26b467ad7aa086582ff461305b3747aacdaf5c28c4",
+    "building-observatory.png": "5e4bd6bc480b3251b92238dc7393e93f2b4a3ebc2f4a27b3e987cbd408a33b15",
 }
 
 
@@ -238,7 +252,7 @@ def derive_guild(path: str) -> Image.Image:
 def derive_rgba_cutout(path: str) -> Image.Image:
     """Crop an already-transparent locked PNG to its alpha bounding box.
 
-    Batch 1 is RGBA, not a cream JPEG. Painted pixels are not changed.
+    Batch 1 and batch 2 are RGBA, not cream JPEGs. Painted pixels are not changed.
     """
     rgba = Image.open(path).convert("RGBA")
     width, height = rgba.size
@@ -255,14 +269,22 @@ def _write_png(image: Image.Image, path: str) -> None:
     image.save(path, "PNG", optimize=True)
 
 
-def derive_batch1() -> None:
-    for name, expected in LOCKED_BATCH1_SHA256.items():
-        path = os.path.join(BATCH1_ORIGINAL, name)
+def _derive_rgba_set(locked, original_dir, derived_dir) -> None:
+    for name, expected in locked.items():
+        path = os.path.join(original_dir, name)
         actual = _sha256(path)
         if actual != expected:
             raise SystemExit(f"{name} sha256 {actual} != locked {expected}")
         stem = name[:-4]
-        _write_png(derive_rgba_cutout(path), os.path.join(BATCH1_DERIVED, stem + "-cutout.png"))
+        _write_png(derive_rgba_cutout(path), os.path.join(derived_dir, stem + "-cutout.png"))
+
+
+def derive_batch1() -> None:
+    _derive_rgba_set(LOCKED_BATCH1_SHA256, BATCH1_ORIGINAL, BATCH1_DERIVED)
+
+
+def derive_batch2() -> None:
+    _derive_rgba_set(LOCKED_BATCH2_SHA256, BATCH2_ORIGINAL, BATCH2_DERIVED)
 
 
 def derive_all() -> None:
@@ -277,6 +299,7 @@ def derive_all() -> None:
         os.path.join(DERIVED, "building-adventure-guild-cutout.png"),
     )
     derive_batch1()
+    derive_batch2()
 
 
 if __name__ == "__main__":
