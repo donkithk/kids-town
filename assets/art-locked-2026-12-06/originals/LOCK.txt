@@ -1,0 +1,11 @@
+LOCKED 2026-12-06 — buildings batch 2: hospital · workshop · lighthouse · arena · observatory.
+Art lock of the exact 2026-12-06 finals. No product PR. No Preview deploy.
+
+SHA-256 (frozen):
+building-hospital.png     b451b4681702a824183d5f20e0e72fa5c279240260308636d88a1b32adb35cdc  (first take)
+building-workshop.png     d1b0f255f8e885f4b7fcf90c4833fd9205cd0c7581e1b200368b4e0c5bc33745  (first take)
+building-lighthouse.png   c15e84316aef804b3b1a79ca7970156b7244d242d49c4a6cbed1fe075a39d9d5  (first take)
+building-arena.png        263e6821461ee97b97ee7c26b467ad7aa086582ff461305b3747aacdaf5c28c4  (take 2)
+building-observatory.png  5e4bd6bc480b3251b92238dc7393e93f2b4a3ebc2f4a27b3e987cbd408a33b15  (first take)
+
+Accepted leftovers: hospital has more timber framing and a clearer gable than the cream/stone-led brief, and the door reads as one leaf rather than a double door; workshop roof is a regular gable not a strong saltbox, and some window panes are slightly blue-ish; arena is more circular than a strong oval, has a mid-wall wood band, and some outer window panes are slightly blue-ish.

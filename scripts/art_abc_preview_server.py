@@ -85,7 +85,7 @@ def main() -> int:
         points=800,
     )
     # Touching 2×2 footprints inside the 8×8. (3,3) stays empty. No charge.
-    # 醫院 stays on the SVG when art preview is on.
+    # Batch 2 uses the locked cutouts only while art preview is on.
     _place(DB_PATH, kid["id"], "健身室", 0, 0)
     _place(DB_PATH, kid["id"], "探險公會", 2, 0)
     _place(DB_PATH, kid["id"], "圖書館", 4, 0)
@@ -93,6 +93,10 @@ def main() -> int:
     _place(DB_PATH, kid["id"], "農場", 0, 2)
     _place(DB_PATH, kid["id"], "銀行", 4, 2)
     _place(DB_PATH, kid["id"], "醫院", 6, 2)
+    _place(DB_PATH, kid["id"], "工坊", 0, 4)
+    _place(DB_PATH, kid["id"], "燈塔", 2, 4)
+    _place(DB_PATH, kid["id"], "競技場", 4, 4)
+    _place(DB_PATH, kid["id"], "天文台", 6, 4)
     backend.DB_PATH = DB_PATH
     backend.app.config["TESTING"] = True
     port = resolve_port()
