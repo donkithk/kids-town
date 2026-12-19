@@ -218,7 +218,7 @@ def page(base_url):
 def _submit_login(page):
     page.locator("#loginUsername").fill(KID_USERNAME)
     page.locator("#loginPassword").fill(TEST_KID_PIN)
-    page.get_by_role("button", name="🚪 登入").click()
+    page.get_by_role("button", name="進入小鎮").click()
     page.locator("#app").wait_for(state="visible", timeout=8000)
     page.locator("#loginScreen").wait_for(state="hidden", timeout=8000)
 
@@ -607,8 +607,8 @@ def test_storage_takeout_places_on_8x8_and_persists(page, base_url, warehouse_db
     kid_id = warehouse_ids["kid_id"]
     building_id = warehouse_ids["building_id"]
     _login(page, base_url)
-    pads = page.locator("#village .cell-btn").count()
-    assert pads == 64, f"expected 64 pads on the 8×8 map before takeout, got {pads}"
+    pads = page.locator('#village .pad[data-zone="buildable"] .cell-btn').count()
+    assert pads == 64, f"expected 64 buildable pads on the 8×8 map before takeout, got {pads}"
     _assert_footer_structure(page, "before the takeout flow")
     footer_before = _footer_png(page)
     _assert_footer_pixels(

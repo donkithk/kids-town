@@ -360,7 +360,7 @@ def _login(page, base_url, username=FE_KID_USERNAME, pin=TEST_KID_PIN, expect_hu
     with page.expect_response(
         lambda r: "/api/auth/login" in r.url and r.request.method == "POST"
     ) as resp_info:
-        page.get_by_role("button", name="🚪 登入").click()
+        page.get_by_role("button", name="進入小鎮").click()
     if expect_hud:
         page.locator("#app").wait_for(state="visible", timeout=8000)
     return resp_info.value
@@ -368,9 +368,10 @@ def _login(page, base_url, username=FE_KID_USERNAME, pin=TEST_KID_PIN, expect_hu
 
 def _login_parent(page, base_url, username=FE_PARENT_A_USERNAME):
     page.goto(f"{base_url}/kids/")
-    page.locator("#loginUsername").fill(username)
-    page.locator("#loginPassword").fill(TEST_PARENT_PASSWORD)
-    page.get_by_role("button", name="🚪 登入").click()
+    page.get_by_role("radio", name="家長登入").check()
+    page.locator("#parentUsername").fill(username)
+    page.locator("#parentPassword").fill(TEST_PARENT_PASSWORD)
+    page.get_by_role("button", name="以家長身份登入").click()
     page.get_by_text("小朋友管理", exact=False).first.wait_for(state="visible", timeout=8000)
 
 
@@ -436,7 +437,7 @@ def _ui_logout(page):
         drawer.get_by_role("button", name="登出").click()
     assert resp_info.value.ok, resp_info.value.text()
     page.locator("#loginScreen").wait_for(state="visible", timeout=8000)
-    page.get_by_role("button", name="🚪 登入").wait_for(state="visible", timeout=8000)
+    page.get_by_role("button", name="進入小鎮").wait_for(state="visible", timeout=8000)
     app_display = page.locator("#app").evaluate("el => getComputedStyle(el).display")
     assert app_display == "none", "登出後應該返去登入牆"
 
@@ -801,7 +802,7 @@ def test_parent_register_flow(page, base_url):
     """TC-FE-07 家長可以喺登入頁註冊新帳戶 (requirement)."""
     uname = f"up{int(time.time())}"
     page.goto(f"{base_url}/kids/")
-    page.get_by_text("註冊", exact=False).first.click()
+    page.get_by_role("radio", name="註冊").check()
     page.locator("#regUsername").wait_for(state="visible", timeout=5000)
     page.locator("#regUsername").fill(uname)
     page.locator("#regPassword").fill("TestReg!pass1")
@@ -854,7 +855,7 @@ def test_unauthenticated_ui_cannot_complete_task_or_adjust_points(page, base_url
     """FE-P0-01 未登入不能經 UI 完成任務／改金幣；瀏覽器無 cookie 打 API → 401。"""
     page.goto(f"{base_url}/kids/")
     page.locator("#loginScreen").wait_for(state="visible", timeout=8000)
-    assert page.get_by_role("button", name="🚪 登入").is_visible()
+    assert page.get_by_role("button", name="進入小鎮").is_visible()
     assert page.locator(".task-complete-btn").count() == 0
     assert page.locator("#adjustKid").is_hidden() or not page.locator("#adjustKid").is_visible()
 
@@ -970,20 +971,21 @@ def test_browser_static_denylist_db_and_python(page, base_url):
 def test_default_admin_login_fails_on_fresh_db(page, base_url):
     """FE-P0-05 空庫用歷史預設 admin/admin123 登入失敗，停留登入頁。"""
     page.goto(f"{base_url}/kids/")
-    assert page.locator("#loginPassword").input_value() == ""
-    page.locator("#loginUsername").fill(LEGACY_ADMIN_USERNAME)
-    page.locator("#loginPassword").fill(LEGACY_ADMIN_PASSWORD)
-    page.get_by_role("button", name="🚪 登入").click()
-    err = page.locator("#loginError")
+    page.get_by_role("radio", name="管理員").check()
+    assert page.locator("#adminPassword").input_value() == ""
+    page.locator("#adminUsername").fill(LEGACY_ADMIN_USERNAME)
+    page.locator("#adminPassword").fill(LEGACY_ADMIN_PASSWORD)
+    page.get_by_role("button", name="以管理員身份登入").click()
+    err = page.locator("#adminStatus")
     err.wait_for(state="visible", timeout=8000)
     page.wait_for_function(
-        "() => document.getElementById('loginError').textContent.trim().length > 0",
+        "() => document.getElementById('adminStatus').textContent.trim().length > 0",
         timeout=8000,
     )
     text = err.inner_text()
     assert text.strip(), "應該顯示登入失敗"
     assert LEGACY_ADMIN_PASSWORD not in text
-    assert page.get_by_role("button", name="🚪 登入").is_visible()
+    assert page.get_by_role("button", name="以管理員身份登入").is_visible()
     app_display = page.locator("#app").evaluate("el => getComputedStyle(el).display")
     assert app_display == "none"
     assert "Lv." not in _visible_text(page) or page.locator("#hudNm").is_hidden()
@@ -2539,7 +2541,7 @@ def test_town_ux_motion_toggle_follows_reduced_motion_until_click(
     if page.locator("#loginUsername").is_visible():
         page.locator("#loginUsername").fill(FE_KID_USERNAME)
         page.locator("#loginPassword").fill(TEST_KID_PIN)
-        page.get_by_role("button", name="🚪 登入").click()
+        page.get_by_role("button", name="進入小鎮").click()
         page.locator("body.kt-artstage #tab-town.active").wait_for(state="visible", timeout=8000)
     kept = page.evaluate(
         "() => window.matchMedia('(prefers-reduced-motion: reduce)').matches"
@@ -3566,7 +3568,7 @@ _STORE_UX_CHROME_JS = r"""
     if (opacity < 0.9) faintPlots += 1;
   }
   const confirmBtn = bar ? bar.querySelector('.confirm-btn') : null;
-  const pads = [...document.querySelectorAll('#townMap .pad button, #village .pad button')];
+  const pads = [...document.querySelectorAll('#townMap .pad[data-zone="buildable"] button, #village .pad[data-zone="buildable"] button')];
   let visiblePads = 0;
   for (const el of pads) {
     const cs = getComputedStyle(el);
@@ -5082,7 +5084,7 @@ def _clear_farm_claims(test_db_path, kid_id):
 
 
 def _sheet_contract_problems(page):
-    """Kept contracts: zero .fn, upgrade confirm is the stage's last element child."""
+    """Kept contracts: zero .fn, upgrade confirm stays in the stage, drawer stays last."""
     problems = []
     fn_count = page.locator("#sheetFns .fn").count()
     if fn_count != 0:
@@ -5094,8 +5096,9 @@ def _sheet_contract_problems(page):
               const stage = document.querySelector('div.gsw.stage');
               if (!stage) return {ok: false, last: null};
               const last = stage.lastElementChild;
+              const confirm = stage.querySelector('#upgradeConfirm');
               return {
-                ok: !!(last && last.id === 'upgradeConfirm'),
+                ok: !!(confirm && last && last.id === 'dr'),
                 last: last ? last.id : null
               };
             }"""
@@ -5104,7 +5107,7 @@ def _sheet_contract_problems(page):
         pos = {"ok": False, "last": str(exc)}
     if not pos.get("ok"):
         problems.append(
-            "#upgradeConfirm must stay the last element child of div.gsw.stage, "
+            "#upgradeConfirm must stay inside div.gsw.stage, and #dr must stay the last element child, "
             f"last id is {pos.get('last')!r}."
         )
     return problems
