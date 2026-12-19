@@ -688,6 +688,10 @@
 
   function clearArtFit(village) {
     village.style.removeProperty("--s");
+    village.style.removeProperty("--board-w");
+    village.style.removeProperty("--board-h");
+    village.style.removeProperty("--origin-x");
+    village.style.removeProperty("--origin-y");
     village.style.left = "";
     village.style.top = "";
     village.style.right = "";
@@ -708,27 +712,32 @@
     }
     var map = village.parentElement;
     if (!map || map.clientWidth < 80 || map.clientHeight < 80) return;
-    var topGap = 8;
-    var bottomGap = 56;
-    var sideGap = 8;
+    var topGap = 4;
+    var bottomGap = 10;
+    var sideGap = 6;
     var availW = map.clientWidth - sideGap * 2;
     var availH = map.clientHeight - topGap - bottomGap;
     if (availW < 80 || availH < 80) return;
-    /* 8×8, the locked slab ring, and the outer warm slab row drawn past that ring. */
-    var s = Math.min((availW - 28) / 1896, (availH - 16) / 1227);
-    s = Math.max(0.28, Math.min(0.85, s));
+    /* Keep the 10×10 town large in the wood frame. Scale uses the opening
+       above the buttons; the village itself uses the full map so outer
+       slabs can sit in leftover meadow without shrinking --s. */
+    var fitH = map.clientHeight - 8 - 56;
+    var s = Math.min((availW - 28) / 1680, (fitH - 16) / 1041);
+    s = Math.max(0.3, Math.min(0.85, s));
     s = Math.round(s * 1000) / 1000;
     village.style.setProperty("--s", String(s));
-    var boardW = 1896 * s;
-    var boardH = 1227 * s;
-    var left = sideGap + Math.max(0, (availW - boardW) / 2);
-    var top = topGap + Math.max(0, (availH - boardH) / 2);
-    village.style.left = left + "px";
-    village.style.top = top + "px";
+    village.style.setProperty("--board-w", availW + "px");
+    village.style.setProperty("--board-h", availH + "px");
+    village.style.setProperty("--origin-x", (availW / 2) + "px");
+    var ringH = 1041 * s;
+    var originY = Math.max(18 * s, (fitH - ringH) / 2 + 10);
+    village.style.setProperty("--origin-y", originY + "px");
+    village.style.left = sideGap + "px";
+    village.style.top = topGap + "px";
     village.style.right = "auto";
     village.style.bottom = "auto";
-    village.style.width = boardW + "px";
-    village.style.height = boardH + "px";
+    village.style.width = availW + "px";
+    village.style.height = availH + "px";
     village.style.overflow = "hidden";
     pads.forEach(function (cell) {
       if (cell.road && !cell.road.hidden) paintRoadStrip(cell);
@@ -1117,31 +1126,30 @@
     canvas.style.height = cssH + "px";
     var ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, cssW, cssH);
     return ctx;
   }
 
   function cobbleTone(c, r, i) {
     var n = (c * 13 + r * 29 + i * 7) % 5;
-    var tones = ["#e2c49a", "#d2b184", "#edd2aa", "#c9a678", "#dbbc90"];
+    var tones = ["#f0dcb4", "#e6d0a6", "#f4e4c0", "#dcc49a", "#ead4aa"];
     return tones[n];
   }
 
   function stampCobble(ctx, x, y, rx, ry, rot, fill) {
     ctx.save();
     ctx.translate(x, y);
-    ctx.rotate(rot * 0.15);
+    ctx.rotate(rot * 0.12);
     ctx.beginPath();
     ctx.moveTo(0, -ry);
-    ctx.lineTo(rx, -ry * 0.15);
-    ctx.lineTo(rx * 0.15, ry);
-    ctx.lineTo(-rx, ry * 0.12);
+    ctx.lineTo(rx, -ry * 0.12);
+    ctx.lineTo(rx * 0.12, ry);
+    ctx.lineTo(-rx, ry * 0.1);
     ctx.closePath();
     ctx.fillStyle = fill;
     ctx.fill();
-    ctx.strokeStyle = "rgba(74, 52, 34, 0.9)";
-    ctx.lineWidth = Math.max(0.6, rx * 0.1);
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -1153,19 +1161,19 @@
     var uy = dy / len;
     var px = -uy;
     var py = ux;
-    var step = Math.max(4.6, 8.6 * s);
+    var step = Math.max(3.6, 6.2 * s);
     var count = Math.max(1, Math.round(len / step));
     var rot = Math.atan2(uy, ux);
-    var rx = Math.max(3.3, 6.4 * s);
-    var ry = Math.max(2.2, 3.9 * s);
+    var rx = Math.max(2.8, 4.8 * s);
+    var ry = Math.max(1.9, 3.1 * s);
     for (var i = 0; i <= count; i += 1) {
       var t = i / count;
       var x = x0 + dx * t;
       var y = y0 + dy * t;
-      for (var row = -1; row <= 1; row += 1) {
-        var stagger = (i % 2) * 2.2 * s;
-        var ox = px * (row * 5.4 * s) + ux * stagger;
-        var oy = py * (row * 5.4 * s) + uy * stagger;
+      for (var row = -2; row <= 2; row += 1) {
+        var stagger = (i % 2) * 1.4 * s;
+        var ox = px * (row * 3.6 * s) + ux * stagger;
+        var oy = py * (row * 3.6 * s) + uy * stagger;
         stampCobble(
           ctx,
           x + ox,
@@ -1179,8 +1187,41 @@
     }
   }
 
-  /* Narrow cobble strip through the cell centre. Adjacent road cells meet at
-     the shared edge, and grass stays in the diamond corners. */
+  function roadDirs(cell, s) {
+    var dirs = [];
+    if (roadAt(cell.c, cell.r - 1)) dirs.push([84 * s, -50 * s]);
+    if (roadAt(cell.c + 1, cell.r)) dirs.push([84 * s, 50 * s]);
+    if (roadAt(cell.c, cell.r + 1)) dirs.push([-84 * s, 50 * s]);
+    if (roadAt(cell.c - 1, cell.r)) dirs.push([-84 * s, -50 * s]);
+    if (!dirs.length) {
+      dirs.push([30 * s, 18 * s]);
+      dirs.push([-30 * s, -18 * s]);
+    }
+    return dirs;
+  }
+
+  function strokeRoadArms(ctx, cx, cy, dirs) {
+    ctx.beginPath();
+    for (var i = 0; i < dirs.length; i += 1) {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + dirs[i][0] * 1.04, cy + dirs[i][1] * 1.04);
+    }
+  }
+
+  function drawCobbleFill(ctx, cssW, cssH, originX, originY, s) {
+    var tw = Math.max(148, 300 * s);
+    var th = tw * (cobbleImage.height / Math.max(1, cobbleImage.width));
+    var startX = -((((originX % tw) + tw) % tw));
+    var startY = -((((originY % th) + th) % th));
+    for (var y = startY; y < cssH + th; y += th) {
+      for (var x = startX; x < cssW + tw; x += tw) {
+        ctx.drawImage(cobbleImage, x, y, tw, th);
+      }
+    }
+  }
+
+  /* Narrow light cobble strip through the cell centre. Adjacent road cells
+     meet at the shared edge, and the strip fades into the grass. */
   function paintRoadStrip(cell) {
     ensureCobble();
     var canvas = cell.road;
@@ -1193,29 +1234,44 @@
     var ctx = prepCanvas(canvas, cssW, cssH);
     var cx = 94 * s;
     var cy = 64 * s;
-    var dirs = [];
-    if (roadAt(cell.c, cell.r - 1)) dirs.push([84 * s, -50 * s]);
-    if (roadAt(cell.c + 1, cell.r)) dirs.push([84 * s, 50 * s]);
-    if (roadAt(cell.c, cell.r + 1)) dirs.push([-84 * s, 50 * s]);
-    if (roadAt(cell.c - 1, cell.r)) dirs.push([-84 * s, -50 * s]);
-    if (!dirs.length) {
-      dirs.push([28 * s, 17 * s]);
-      dirs.push([-28 * s, -17 * s]);
-    }
-    ctx.lineCap = "butt";
+    var dirs = roadDirs(cell, s);
+    var width = Math.max(16, 34 * s);
+    ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "#6f543c";
-    ctx.lineWidth = Math.max(16, 36 * s);
-    ctx.beginPath();
-    for (var i = 0; i < dirs.length; i += 1) {
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + dirs[i][0] * 1.04, cy + dirs[i][1] * 1.04);
+    if (cobbleReady) {
+      var originX = pad.offsetLeft + (parseFloat(canvas.style.left) || 0);
+      var originY = pad.offsetTop + (parseFloat(canvas.style.top) || 0);
+      drawCobbleFill(ctx, cssW, cssH, originX, originY, s);
+      ctx.fillStyle = "rgba(255, 228, 186, 0.16)";
+      ctx.fillRect(0, 0, cssW, cssH);
+    } else {
+      ctx.strokeStyle = "#e4d0aa";
+      ctx.lineWidth = width;
+      strokeRoadArms(ctx, cx, cy, dirs);
+      ctx.stroke();
+      for (var d = 0; d < dirs.length; d += 1) {
+        stampCobbleArm(ctx, cx, cy, cx + dirs[d][0] * 1.02, cy + dirs[d][1] * 1.02, s, cell.c, cell.r);
+      }
     }
-    ctx.stroke();
-    for (var d = 0; d < dirs.length; d += 1) {
-      stampCobbleArm(ctx, cx, cy, cx + dirs[d][0] * 1.02, cy + dirs[d][1] * 1.02, s, cell.c, cell.r);
-    }
-    stampCobble(ctx, cx, cy, Math.max(3.4, 6.6 * s), Math.max(2.3, 4 * s), 0.4, cobbleTone(cell.c, cell.r, 1));
+    var mask = document.createElement("canvas");
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    mask.width = Math.max(1, Math.round(cssW * dpr));
+    mask.height = Math.max(1, Math.round(cssH * dpr));
+    var maskCtx = mask.getContext("2d");
+    maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    maskCtx.lineCap = "round";
+    maskCtx.lineJoin = "round";
+    maskCtx.strokeStyle = "#fff";
+    maskCtx.lineWidth = width;
+    maskCtx.shadowColor = "rgba(255, 255, 255, 0.9)";
+    maskCtx.shadowBlur = Math.max(1.6, 3.2 * s);
+    strokeRoadArms(maskCtx, cx, cy, dirs);
+    maskCtx.stroke();
+    maskCtx.shadowBlur = 0;
+    maskCtx.stroke();
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(mask, 0, 0, cssW, cssH);
+    ctx.globalCompositeOperation = "source-over";
   }
 
   var stoneImage = null;
@@ -1249,10 +1305,15 @@
     }).join(",") + ")";
   }
 
-  function drawStoneSlab(ctx, cx, cy, s, face, lip, c, r) {
+  function drawStoneSlab(ctx, cx, cy, s, face, lip, c, r, outward) {
     var hw = 78 * s;
     var hh = 46 * s;
-    var drop = Math.max(3, 8 * s);
+    var drop = Math.max(6.5, 17 * s);
+    if (outward) {
+      slabPath(ctx, cx + outward[0] * s, cy + outward[1] * s, hw + 1.5 * s, hh + 1.2 * s);
+      ctx.fillStyle = lip;
+      ctx.fill();
+    }
     ctx.beginPath();
     ctx.moveTo(cx - hw, cy);
     ctx.lineTo(cx, cy + hh);
@@ -1263,8 +1324,13 @@
     ctx.closePath();
     ctx.fillStyle = lip;
     ctx.fill();
+    var faceFill = shadeFace(face, c, r);
+    var grad = ctx.createLinearGradient(cx - hw * 0.35, cy - hh, cx + hw * 0.2, cy + hh * 0.85);
+    grad.addColorStop(0, "#f8e6c4");
+    grad.addColorStop(0.38, faceFill);
+    grad.addColorStop(1, shadeFace(face, c + 1, r + 1));
     slabPath(ctx, cx, cy, hw, hh);
-    ctx.fillStyle = shadeFace(face, c, r);
+    ctx.fillStyle = grad;
     ctx.fill();
     if (stoneReady) {
       ctx.save();
@@ -1274,13 +1340,23 @@
       ctx.drawImage(stoneImage, cx - hw, cy - hh, hw * 2, hh * 2);
       ctx.restore();
     }
-    slabPath(ctx, cx, cy - 1.2 * s, hw * 0.78, hh * 0.72);
-    ctx.strokeStyle = "rgba(255, 244, 220, 0.55)";
-    ctx.lineWidth = Math.max(1, 1.5 * s);
+    ctx.beginPath();
+    ctx.moveTo(cx - hw + 2.2 * s, cy - 0.4 * s);
+    ctx.lineTo(cx, cy - hh + 2.2 * s);
+    ctx.lineTo(cx + hw - 2.2 * s, cy - 0.4 * s);
+    ctx.strokeStyle = "rgba(255, 248, 226, 0.92)";
+    ctx.lineWidth = Math.max(1.6, 3.1 * s);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - hw + 2 * s, cy + 1.1 * s);
+    ctx.lineTo(cx, cy + hh - 2.2 * s);
+    ctx.lineTo(cx + hw - 2 * s, cy + 1.1 * s);
+    ctx.strokeStyle = "rgba(132, 92, 54, 0.42)";
+    ctx.lineWidth = Math.max(1.2, 2.2 * s);
     ctx.stroke();
     slabPath(ctx, cx, cy, hw, hh);
-    ctx.strokeStyle = "rgba(86, 66, 48, 0.9)";
-    ctx.lineWidth = Math.max(1, 1.6 * s);
+    ctx.strokeStyle = "rgba(146, 108, 68, 0.55)";
+    ctx.lineWidth = Math.max(1, 1.4 * s);
     ctx.stroke();
   }
 
@@ -1307,15 +1383,15 @@
     var c = Number(pad.getAttribute("data-col"));
     var r = Number(pad.getAttribute("data-row"));
     var extras = outwardSlabs(c, r);
-    var minX = -92;
-    var maxX = 92;
-    var minY = -62;
-    var maxY = 70;
+    var minX = -96;
+    var maxX = 96;
+    var minY = -66;
+    var maxY = 82;
     extras.forEach(function (off) {
-      minX = Math.min(minX, off[0] - 92);
-      maxX = Math.max(maxX, off[0] + 92);
-      minY = Math.min(minY, off[1] - 62);
-      maxY = Math.max(maxY, off[1] + 70);
+      minX = Math.min(minX, off[0] - 96);
+      maxX = Math.max(maxX, off[0] + 96);
+      minY = Math.min(minY, off[1] - 66);
+      maxY = Math.max(maxY, off[1] + 82);
     });
     var cssW = (maxX - minX) * s;
     var cssH = (maxY - minY) * s;
@@ -1327,9 +1403,21 @@
     var originX = -minX * s;
     var originY = -minY * s;
     extras.forEach(function (off) {
-      drawStoneSlab(ctx, originX + off[0] * s, originY + off[1] * s, s, "#ead3ae", "#7d654c", c + off[0], r + off[1]);
+      var outward = [off[0] > 0 ? 7 : off[0] < 0 ? -7 : 0, off[1] > 0 ? 5 : off[1] < 0 ? -4 : 0];
+      drawStoneSlab(ctx, originX + off[0] * s, originY + off[1] * s, s, "#efd2a4", "#8f643c", c + off[0], r + off[1], outward);
     });
-    drawStoneSlab(ctx, originX, originY, s, "#a89274", "#65503c", c, r);
+    var innerOut = extras[0] || [0, 50];
+    drawStoneSlab(
+      ctx,
+      originX,
+      originY,
+      s,
+      "#d0a878",
+      "#7a5432",
+      c,
+      r,
+      [innerOut[0] > 0 ? 4 : innerOut[0] < 0 ? -4 : 0, innerOut[1] > 0 ? 3 : innerOut[1] < 0 ? -2 : 3]
+    );
   }
 
   function paintLockedRing() {

@@ -61,15 +61,15 @@ body.kt-artstage #tab-town .mp { position: relative; }
 #townMap .village.is-iso.is-panning { cursor: grabbing; }
 
 /* Art preview fits the 8×8 plus the locked ring in the opening.
-   --s is set from the measured box. Overflow stays hidden so the
+   --s is set from the measured 10×10 box so the town stays large.
+   Outer slabs use leftover meadow. Overflow stays hidden so the
    cream frame is not cut by scrollbars. */
 html.kt-art-abc #townMap .village.is-iso {
   overflow: hidden;
-  /* Outer slab row sits one cell past the locked ring. */
-  --origin-y: calc(var(--s) * 78px);
-  --ring-margin: calc(var(--s) * 108px);
-  --board-w: calc(var(--s) * 1680px + 2 * var(--ring-margin));
-  --board-h: calc(var(--s) * 1041px + var(--ring-margin) + var(--origin-y));
+  --origin-y: 0px;
+  --ring-margin: 0px;
+  --board-w: calc(var(--s) * 1680px);
+  --board-h: calc(var(--s) * 1041px);
 }
 
 html.kt-art-abc #townMap .legend {
