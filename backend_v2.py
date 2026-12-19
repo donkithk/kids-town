@@ -5267,60 +5267,61 @@ def get_town_state(kid_id):
 
 @app.route('/api/kids/<int:kid_id>/tiles', methods=['POST'])
 def place_town_tile(kid_id):
-    """Place a decoration tile (road, tree, fence) on the town map."""
+    """Place or remove a decoration tile on the live 8×8 town.
+
+    Road, tree, and fence stay on the existing API. A second POST on the same
+    cell removes the tile and does not refund gold. Buildings keep their
+    current footprints, so a tile cannot sit on any covered cell.
+    """
     data = request.get_json(silent=True) or {}
-    cell_x = data.get('cell_x')
-    cell_y = data.get('cell_y')
     tile_type = data.get('tile_type', 'road')
-    
-    if cell_x is None or cell_y is None:
-        return jsonify({'error': 'cell_x and cell_y required'}), 400
-    if not isinstance(cell_x, int) or not isinstance(cell_y, int):
-        return jsonify({'error': 'cell_x and cell_y must be integers'}), 400
-    if cell_x < 0 or cell_x > 23 or cell_y < 0 or cell_y > 15:
-        return jsonify({'error': 'cell out of range (0-23, 0-15)'}), 400
+    cx, cy, parse_err, parse_status = _parse_cell(data.get('cell_x'), data.get('cell_y'))
+    if parse_err:
+        return jsonify({'error': parse_err}), parse_status
+    if cx < 0 or cy < 0 or cx >= TOWN_PLACE_COLS or cy >= TOWN_PLACE_ROWS:
+        return jsonify({'error': '位置超出地圖範圍（0 至 7）'}), 400
     if tile_type not in ('road', 'tree', 'fence'):
-        return jsonify({'error': 'invalid tile_type'}), 400
-    
+        return jsonify({'error': '裝飾種類不正確'}), 400
+
     db = get_db()
     kid = db.execute("SELECT * FROM kids WHERE id=?", (kid_id,)).fetchone()
     if not kid:
         return jsonify({'error': 'Kid not found'}), 404
-    
-    # Check no building occupies this cell (buildings occupy center 2×2 of 4×4 plot)
-    building_plot_x = cell_x // 4
-    building_plot_y = cell_y // 4
-    # Center 2×2 of 4×4 block = cells [1,2] within the block
-    cell_in_block_x = cell_x % 4
-    cell_in_block_y = cell_y % 4
-    if 1 <= cell_in_block_x <= 2 and 1 <= cell_in_block_y <= 2:
-        plot_idx = building_plot_y * 6 + building_plot_x
-        existing_bld = db.execute(
-            "SELECT id FROM buildings WHERE kid_id=? AND plot_idx=?", (kid_id, plot_idx)
-        ).fetchone()
-        if existing_bld:
-            return jsonify({'error': 'Cell occupied by a building'}), 409
-    
-    # Check no existing tile at this cell
+
+    rows = db.execute(
+        """
+        SELECT b.cell_x, b.cell_y, bd.name
+          FROM buildings b
+          JOIN building_defs bd ON b.def_id=bd.id
+         WHERE b.kid_id=? AND COALESCE(b.stored, 0)=0
+           AND b.cell_x IS NOT NULL AND b.cell_y IS NOT NULL
+        """,
+        (kid_id,),
+    ).fetchall()
+    for row in rows:
+        size = _footprint(row['name'])
+        if cx >= row['cell_x'] and cx < row['cell_x'] + size and cy >= row['cell_y'] and cy < row['cell_y'] + size:
+            return jsonify({'error': '該位置已被建築物佔用'}), 409
+
     existing_tile = db.execute(
         "SELECT id FROM town_tiles WHERE kid_id=? AND cell_x=? AND cell_y=?",
-        (kid_id, cell_x, cell_y)
+        (kid_id, cx, cy)
     ).fetchone()
     if existing_tile:
-        # Remove tile (free placement)
         db.execute("DELETE FROM town_tiles WHERE id=?", (existing_tile['id'],))
         db.commit()
-        return jsonify({'action': 'removed', 'cell_x': cell_x, 'cell_y': cell_y})
-    
-    # Place tile - cost small gold
+        return jsonify({'action': 'removed', 'cell_x': cx, 'cell_y': cy})
+
     cost = {'road': 10, 'tree': 5, 'fence': 15}.get(tile_type, 10)
     if kid['points'] < cost:
-        return jsonify({'error': f'Not enough gold ({cost} needed)'}), 400
+        return jsonify({'error': f'金幣不足，需要 {cost} 金幣。'}), 400
     db.execute("UPDATE kids SET points=points-? WHERE id=?", (cost, kid_id))
-    db.execute("INSERT INTO town_tiles (kid_id, cell_x, cell_y, tile_type) VALUES (?, ?, ?, ?)",
-               (kid_id, cell_x, cell_y, tile_type))
+    db.execute(
+        "INSERT INTO town_tiles (kid_id, cell_x, cell_y, tile_type) VALUES (?, ?, ?, ?)",
+        (kid_id, cx, cy, tile_type),
+    )
     db.commit()
-    return jsonify({'action': 'placed', 'cell_x': cell_x, 'cell_y': cell_y, 'tile_type': tile_type, 'cost': cost})
+    return jsonify({'action': 'placed', 'cell_x': cx, 'cell_y': cy, 'tile_type': tile_type, 'cost': cost})
 
 # -- Stats Enhancements (v2.2) --
 

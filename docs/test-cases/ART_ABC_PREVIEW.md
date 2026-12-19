@@ -1,6 +1,6 @@
 # Locked A–C art preview
 
-Review toggle only. The 8×8, expansion ring, footprint edges, and daily battle win limit stay. Default is off, so `--s` stays 0.85 until `?art=abc`. With the preview on, `--s` shrinks so the ring fits the opening, and the contact shadow shrinks with it.
+Review toggle only. The 8×8, expansion ring, footprint edges, and daily battle win limit stay. Default is off, so `--s` stays 0.85 until `?art=abc`. With the preview on, `--s` shrinks so the ring fits the opening, the contact shadow shrinks with it, and the ground uses the approved painted lawn. Plaza B stays off the map.
 
 | ID | What |
 | --- | --- |

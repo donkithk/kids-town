@@ -1666,7 +1666,7 @@ body.kt-pane-shop .kt-backpack-block{display:none}
 }
 
 </style>
-<link rel="stylesheet" href="/kids/town-four-scene.css?v=stage3">
+<link rel="stylesheet" href="/kids/town-four-scene.css?v=paint1">
 <style>
 /* Upgrade panel. After the stylesheet so a cached town-four-scene.css cannot
    leave the sheet pale or the confirm box as default buttons outside the stage. */
@@ -2199,7 +2199,16 @@ body.kt-pane-shop .kt-backpack-block{display:none}
   </div>
   <section class="map is-scene-1" id="townMap" aria-label="場景 1 · 查看地圖">
     <div class="village is-iso" id="village"></div>
-    <button class="cta" id="btnBuild" type="button">我要起屋</button>
+    <div class="cta-row" id="ctaRow">
+      <button class="cta" id="btnBuild" type="button">我要起屋</button>
+      <button class="cta cta-deco" id="btnDeco" type="button">裝飾小鎮</button>
+    </div>
+    <div class="place-bar" id="decoBar" hidden>
+      <button id="btnDecoBack" type="button">返回地圖</button>
+      <p id="decoStatus">請選擇道路或樹木，然後點選空地。再點一次已放置的裝飾即可移除，移除不退還金幣。</p>
+      <button id="btnDecoRoad" type="button" aria-pressed="false">鋪設道路　金幣 10</button>
+      <button id="btnDecoTree" type="button" aria-pressed="false">種植樹木　金幣 5</button>
+    </div>
     <div class="tools">
       <button class="tool-btn" id="btnMotion" type="button" aria-pressed="true">動畫 開</button>
     </div>
@@ -2696,6 +2705,7 @@ function ktReadTown() {
     points: (townData && townData.kid && townData.kid.points) || 0,
     defs: buildingDefs || [],
     kidId: currentKidId,
+    tiles: (townData && townData.tiles) || [],
     farmClaimedToday: !!(townData && townData.farm_claimed_today)
   };
 }
@@ -6957,6 +6967,6 @@ if ('serviceWorker' in navigator) {
   console.log('[PWA] Service Worker not supported');
 }
 </script>
-<script src="/kids/town-four-scene.js?v=stage3"></script>
+<script src="/kids/town-four-scene.js?v=paint1"></script>
 </body>
 </html>

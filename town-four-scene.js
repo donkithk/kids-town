@@ -20,6 +20,15 @@
     "競技場": "/kids/assets/art-locked-2026-12-06/derived/building-arena-cutout.png",
     "天文台": "/kids/assets/art-locked-2026-12-06/derived/building-observatory-cutout.png"
   };
+  var PAINT = "/kids/assets/art-town-map/";
+  var ROAD_SLAB = PAINT + "road-diamond.png";
+  var STONE_SLAB = PAINT + "stone-diamond.png";
+  var PLANT_SRC = [
+    PAINT + "tree-cut3.png",
+    PAINT + "bush-lobe-28.png",
+    PAINT + "orange-flower-9.png",
+    PAINT + "orange-flower-5.png"
+  ];
   var LOCKED_TOAST = "此格尚未解鎖，暫時不能建造。";
   var MOTION_KEY = "ktTownMotion";
   var MARK_VALID = ASSET + "cell-valid.svg";
@@ -57,7 +66,10 @@
     instantUpgrade: false,
     upgrading: false,
     claiming: false,
-    farmClaimed: false
+    farmClaimed: false,
+    deco: false,
+    decoType: null,
+    decoBusy: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -604,6 +616,32 @@
     return document.documentElement.classList.contains("kt-art-abc");
   }
 
+  function tiles() {
+    var town = readTown();
+    if (town.tiles && town.tiles.length) return town.tiles;
+    return (typeof townData !== "undefined" && townData && townData.tiles) || [];
+  }
+
+  function tileAt(c, r) {
+    var list = tiles();
+    for (var i = 0; i < list.length; i += 1) {
+      if ((list[i].cell_x | 0) === c && (list[i].cell_y | 0) === r) return list[i];
+    }
+    return null;
+  }
+
+  function plantSrc(c, r) {
+    return PLANT_SRC[(c * 3 + r * 5) % PLANT_SRC.length];
+  }
+
+  function tileLabel(tile) {
+    if (!tile) return "";
+    if (tile.tile_type === "road") return "道路";
+    if (tile.tile_type === "tree") return "樹木";
+    if (tile.tile_type === "fence") return "圍欄";
+    return "裝飾";
+  }
+
   function lockedPainted(name) {
     return artOn() && !!LOCKED_PAINT[name];
   }
@@ -631,7 +669,7 @@
       var padW = cell.el.offsetWidth || 1;
       var padH = cell.el.offsetHeight || 0;
       var spriteH = padW * img.naturalHeight / img.naturalWidth;
-      var lift = Math.max(0, spriteH - padH) + 4;
+      var lift = Math.max(0, spriteH - padH) + 10;
       cell.cap.style.top = (-lift) + "px";
     }
     if (img.complete && img.naturalWidth) place();
@@ -761,7 +799,7 @@
         var slab = document.createElement("img");
         slab.className = "slab";
         slab.alt = "";
-        slab.src = ASSET + "ground-tile.svg";
+        slab.src = artOn() ? STONE_SLAB : ASSET + "ground-tile.svg";
         var shade = document.createElement("span");
         shade.className = "shade";
         shade.setAttribute("aria-hidden", "true");
@@ -895,6 +933,15 @@
         slab.className = "slab";
         slab.alt = "";
         slab.src = ASSET + "ground-plot.svg";
+        var road = document.createElement("img");
+        road.className = "road-slab";
+        road.alt = "";
+        road.hidden = true;
+        road.src = ROAD_SLAB;
+        var plant = document.createElement("img");
+        plant.className = "plant-sprite";
+        plant.alt = "";
+        plant.hidden = true;
         var shadow = document.createElement("div");
         shadow.className = "shadow";
         shadow.setAttribute("data-contact-shadow", "");
@@ -923,7 +970,9 @@
         btn.type = "button";
         btn.className = "cell-btn";
         pad.appendChild(slab);
+        pad.appendChild(road);
         pad.appendChild(shadow);
+        pad.appendChild(plant);
         pad.appendChild(mark);
         pad.appendChild(sprite);
         pad.appendChild(ghost);
@@ -933,12 +982,44 @@
         village.appendChild(pad);
         pads.push({
           c: c, r: r, el: pad, btn: btn, mark: mark, shadow: shadow,
-          sprite: sprite, ghost: ghost, cap: cap, badge: badge
+          sprite: sprite, ghost: ghost, cap: cap, badge: badge,
+          slab: slab, road: road, plant: plant
         });
       }
     }
     buildLockedRing(village);
     buildLegend($("townMap"));
+    buildGarden($("townMap"));
+  }
+
+  function gardenPlant(kind, left, top, width) {
+    var img = document.createElement("img");
+    img.className = "garden-plant garden-" + kind;
+    img.alt = "";
+    img.src = kind === "tree" ? PLANT_SRC[0]
+      : kind === "bush" ? PLANT_SRC[1]
+      : kind === "flower-a" ? PLANT_SRC[2]
+      : PLANT_SRC[3];
+    img.style.left = left;
+    img.style.top = top;
+    img.style.width = width;
+    return img;
+  }
+
+  function buildGarden(map) {
+    if (!map || map.querySelector("#townGarden")) return;
+    var garden = document.createElement("div");
+    garden.id = "townGarden";
+    garden.setAttribute("aria-hidden", "true");
+    garden.appendChild(gardenPlant("tree", "3%", "10%", "18%"));
+    garden.appendChild(gardenPlant("tree", "80%", "8%", "17%"));
+    garden.appendChild(gardenPlant("bush", "6%", "62%", "10%"));
+    garden.appendChild(gardenPlant("bush", "86%", "58%", "10%"));
+    garden.appendChild(gardenPlant("flower-a", "12%", "74%", "4%"));
+    garden.appendChild(gardenPlant("flower-b", "18%", "70%", "3.6%"));
+    garden.appendChild(gardenPlant("flower-a", "78%", "72%", "4%"));
+    garden.appendChild(gardenPlant("flower-b", "84%", "68%", "3.6%"));
+    map.appendChild(garden);
   }
 
   function localPoint(el, clientX, clientY) {
@@ -990,8 +1071,25 @@
     return null;
   }
 
+  function paintGround() {
+    var map = $("townMap");
+    var on = artOn();
+    if (map) map.classList.toggle("is-painted", on);
+    var garden = $("townGarden");
+    if (garden) garden.hidden = !on;
+    var legendPlot = document.querySelector("#townLegend .key li .swatch img");
+    if (legendPlot) legendPlot.src = on ? PAINT + "painted-meadow.png" : ASSET + "ground-plot.svg";
+    var locked = document.querySelectorAll('#townMap .pad[data-zone="locked"] > .slab');
+    for (var i = 0; i < locked.length; i += 1) {
+      locked[i].src = on ? STONE_SLAB : ASSET + "ground-tile.svg";
+    }
+    var legendLocked = document.querySelector("#townLegend .swatch-locked img");
+    if (legendLocked) legendLocked.src = on ? STONE_SLAB : ASSET + "ground-tile.svg";
+  }
+
   function renderCell(cell) {
     var occ = occAt(cell.c, cell.r);
+    var tile = tileAt(cell.c, cell.r);
     var picked = sameCell(state.pad, cell);
     var ghostDef = state.defId != null ? defById(state.defId) : null;
     var showGhost = state.scene === 3 && picked && !!ghostDef && !state.sheet;
@@ -1003,7 +1101,27 @@
     if (state.scene === 3 && !state.sheet && occ) kind = "illegal";
     else if (state.scene === 3 && !state.sheet && picked) kind = "preview";
     else if (state.scene === 3 && !state.sheet && !occ) kind = "valid";
-    cell.el.className = "pad is-buildable is-" + kind + (hot ? " is-empty-hot" : "");
+    cell.el.className = "pad is-buildable is-" + kind + (hot ? " is-empty-hot" : "")
+      + (tile ? " is-tile is-" + tile.tile_type : "");
+    if (cell.slab) {
+      cell.slab.hidden = artOn();
+      if (!artOn() && cell.slab.getAttribute("src") !== ASSET + "ground-plot.svg") {
+        cell.slab.src = ASSET + "ground-plot.svg";
+      }
+    }
+    if (cell.road) {
+      var showRoad = !!(tile && tile.tile_type === "road");
+      cell.road.hidden = !showRoad;
+      if (showRoad && cell.road.getAttribute("src") !== ROAD_SLAB) cell.road.src = ROAD_SLAB;
+    }
+    if (cell.plant) {
+      var showPlant = !!(tile && tile.tile_type === "tree");
+      cell.plant.hidden = !showPlant;
+      if (showPlant) {
+        var src = plantSrc(cell.c, cell.r);
+        if (cell.plant.getAttribute("src") !== src) cell.plant.src = src;
+      }
+    }
 
     if (showGhost) {
       cell.ghost.hidden = false;
@@ -1051,6 +1169,7 @@
     if (occ && state.scene === 1) label += "，" + occ.name;
     else if (occ && state.scene === 3 && !state.sheet) label += "，" + occ.name + "，已有建築物，不能放置";
     else if (occ) label += "，" + occ.name + "，已興建";
+    else if (tile) label += "，" + tileLabel(tile);
     else if (state.scene === 1) label += "，空地";
     else if (state.scene === 2) label += picked ? "，已選此格" : "，空地，點選即可選擇";
     else if (kind === "preview") label += "，擺放預覽";
@@ -1099,7 +1218,10 @@
 
   function renderBars() {
     var sheetOn = state.sheet;
-    show($("btnBuild"), state.scene === 1 && !sheetOn && !state.placeBeat);
+    show($("btnBuild"), state.scene === 1 && !sheetOn && !state.placeBeat && !state.deco);
+    show($("btnDeco"), state.scene === 1 && !sheetOn && !state.placeBeat && !state.deco);
+    show($("ctaRow"), state.scene === 1 && !sheetOn && !state.placeBeat && !state.deco);
+    show($("decoBar"), state.deco && !sheetOn);
     show($("listLauncher"), state.scene === 2 && !state.listOpen && !sheetOn);
     show($("palette"), state.scene === 2 && state.listOpen && !sheetOn);
     show($("readyBar"), state.scene === 2 && !sheetOn);
@@ -1131,9 +1253,19 @@
       else if (def && !placedDef(def.id) && !state.pad) status.textContent = "請點選金色空地，興建「" + def.name + "」。";
       else status.textContent = "請點選金色空地，或打開清單選擇要興建的建築物。";
     }
+    var decoStatus = $("decoStatus");
+    if (decoStatus && state.deco) {
+      if (state.decoType === "road") decoStatus.textContent = "請點選空地鋪設道路。金幣 10。再點一次已放置的裝飾即可移除，移除不退還金幣。";
+      else if (state.decoType === "tree") decoStatus.textContent = "請點選空地種植樹木。金幣 5。再點一次已放置的裝飾即可移除，移除不退還金幣。";
+      else decoStatus.textContent = "請選擇道路或樹木，然後點選空地。再點一次已放置的裝飾即可移除，移除不退還金幣。";
+    }
+    var roadBtn = $("btnDecoRoad");
+    var treeBtn = $("btnDecoTree");
+    if (roadBtn) roadBtn.setAttribute("aria-pressed", state.decoType === "road" ? "true" : "false");
+    if (treeBtn) treeBtn.setAttribute("aria-pressed", state.decoType === "tree" ? "true" : "false");
     var map = $("townMap");
     if (map) {
-      map.className = "map is-scene-" + state.scene + (state.listOpen && state.scene === 2 ? " is-list-open" : "") + (sheetOn ? " is-sheet" : "");
+      map.className = "map is-scene-" + state.scene + (state.listOpen && state.scene === 2 ? " is-list-open" : "") + (sheetOn ? " is-sheet" : "") + (state.deco ? " is-deco" : "") + (artOn() ? " is-painted" : "");
       var sceneLabel = "場景 " + state.scene;
       if (sheetOn) sceneLabel = "場景 4 · 升級";
       else if (state.scene === 1) sceneLabel = "場景 1 · 查看地圖";
@@ -1861,6 +1993,7 @@
   function render() {
     if (!built) buildGrid();
     centerLiveVillage();
+    paintGround();
     pads.forEach(renderCell);
     renderPalette();
     renderBars();
@@ -1892,12 +2025,18 @@
 
   function onCell(c, r) {
     var occ = occAt(c, r);
+    var tile = tileAt(c, r);
     if (state.sheet) {
       if (occ) openSheet(occ.def_id);
       return;
     }
+    if (state.deco) {
+      onDecoCell(c, r, occ, tile);
+      return;
+    }
     if (state.scene === 1) {
       if (occ) openSheet(occ.def_id);
+      else if (tile && typeof showToast === "function") showToast("這裏已有" + tileLabel(tile) + "。請按「裝飾小鎮」後再點選即可移除。");
       else if (typeof showToast === "function") showToast("想在這裏興建？請先按「我要起屋」。");
       return;
     }
@@ -1908,6 +2047,10 @@
          select so an occluded back cell keeps its hit target. */
       if (!placing && coveredAt(c, r)) {
         if (typeof showToast === "function") showToast("這個位置已經有建築物。", "info");
+        return;
+      }
+      if (!placing && tileAt(c, r)) {
+        if (typeof showToast === "function") showToast("這個位置已經有裝飾。", "info");
         return;
       }
       if (!placing && !originFits(c, r, minCatalogFootprint())) {
@@ -2193,6 +2336,62 @@
     renderSheet();
   }
 
+  function toast(text, kind) {
+    if (typeof showToast === "function") showToast(text, kind);
+  }
+
+  async function onDecoCell(c, r, occ, tile) {
+    if (state.decoBusy) return;
+    if (occ || coveredAt(c, r)) {
+      toast("此格已有建築物，不能放置裝飾。", "info");
+      return;
+    }
+    if (!tile && !state.decoType) {
+      toast("請先選擇道路或樹木。", "info");
+      return;
+    }
+    var kidId = readTown().kidId;
+    if (!kidId) return;
+    state.decoBusy = true;
+    try {
+      var res = await fetch("/api/kids/" + kidId + "/tiles", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cell_x: c,
+          cell_y: r,
+          tile_type: tile ? tile.tile_type : state.decoType
+        })
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        toast(data.error || "放置失敗", "error");
+        return;
+      }
+      if (data.action === "removed") toast("已移除裝飾。");
+      else if ((tile ? tile.tile_type : state.decoType) === "tree") toast("已種植樹木。");
+      else toast("已鋪設道路。");
+      if (typeof loadTown === "function") await loadTown();
+      else render();
+    } catch (err) {
+      toast("放置失敗", "error");
+    } finally {
+      state.decoBusy = false;
+    }
+  }
+
+  function enterDeco() {
+    state.deco = true;
+    state.decoType = null;
+    state.scene = 1;
+    state.sheet = false;
+    state.listOpen = false;
+    state.pad = null;
+    state.defId = null;
+    render();
+  }
+
   function returnToMap() {
     state.scene = 1;
     state.sheet = false;
@@ -2202,6 +2401,8 @@
     state.unstoreId = null;
     state.confirming = false;
     state.instantUpgrade = false;
+    state.deco = false;
+    state.decoType = null;
     var bar = document.getElementById("placementBar");
     if (bar) bar.classList.remove("active");
     render();
@@ -2262,6 +2463,22 @@
       state.scene = 2;
       state.sheet = false;
       state.listOpen = false;
+      state.deco = false;
+      state.decoType = null;
+      render();
+    });
+    var decoBtn = $("btnDeco");
+    if (decoBtn) decoBtn.addEventListener("click", enterDeco);
+    var decoBack = $("btnDecoBack");
+    if (decoBack) decoBack.addEventListener("click", returnToMap);
+    var decoRoad = $("btnDecoRoad");
+    if (decoRoad) decoRoad.addEventListener("click", function () {
+      state.decoType = "road";
+      render();
+    });
+    var decoTree = $("btnDecoTree");
+    if (decoTree) decoTree.addEventListener("click", function () {
+      state.decoType = "tree";
       render();
     });
     $("listLauncher").addEventListener("click", function () {

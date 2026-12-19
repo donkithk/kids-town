@@ -89,7 +89,7 @@ html.kt-art-abc #townMap .legend p {
   margin: 4px 0 0;
   font-size: 12px;
 }
-html.kt-art-abc #townMap .cta {
+html.kt-art-abc #townMap .cta-row {
   bottom: 6px;
 }
 html.kt-art-abc #townMap .tools {
@@ -424,17 +424,32 @@ html.kt-art-abc #townMap .pad > .ghost.is-locked-guild {
   cursor: pointer;
 }
 
-#townMap .cta {
+#townMap .cta-row {
   position: absolute;
   z-index: 22;
   left: 50%;
   bottom: 12px;
   transform: translateX(-50%);
-  min-width: 168px;
-  padding: 10px 22px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+#townMap .cta {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  min-width: 148px;
+  padding: 10px 18px;
   border-color: var(--gold);
   background: linear-gradient(180deg, #fff6d2, #ffe3a0);
   font-size: 20px;
+}
+
+#townMap .cta-deco {
+  border-color: #6b8a3c;
+  background: linear-gradient(180deg, #f4fbe8, #d7ebae);
 }
 
 #townMap .tools {
@@ -935,4 +950,114 @@ html.kt-art-abc #townMap .pad > .ghost.is-locked-guild {
   0% { opacity: 1; transform: translate(0, 0) scale(1); }
   70% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.7); }
+}
+
+/* Art preview paints one continuous lawn. Plaza B and the review screenshot
+   stay off the live map. Roads and plants are live tiles, not a baked layout. */
+html.kt-art-abc #townMap,
+#townMap.is-painted {
+  background: #8fbf4a url("/kids/assets/art-town-map/painted-meadow.png") center / cover no-repeat;
+}
+
+#townGarden {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#townGarden[hidden] { display: none !important; }
+
+#townMap .garden-plant {
+  position: absolute;
+  height: auto;
+  pointer-events: none;
+}
+
+#townMap .pad > .road-slab {
+  position: absolute;
+  width: calc(var(--s, 1) * 176px);
+  height: calc(var(--s, 1) * 126px);
+  left: calc(var(--s, 1) * -8px);
+  top: calc(var(--s, 1) * 68px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+#townMap .pad > .plant-sprite {
+  position: absolute;
+  z-index: 5;
+  left: 22%;
+  right: 22%;
+  bottom: 12%;
+  width: 56%;
+  height: auto;
+  pointer-events: none;
+}
+
+html.kt-art-abc #townMap .pad.is-buildable > .slab {
+  opacity: 0;
+  visibility: hidden;
+}
+
+html.kt-art-abc #townMap .pad.is-locked > .slab {
+  filter: none;
+  width: calc(var(--s, 1) * 176px);
+  height: calc(var(--s, 1) * 126px);
+  left: calc(var(--s, 1) * -8px);
+  top: calc(var(--s, 1) * 68px);
+}
+
+html.kt-art-abc #townMap .pad.is-locked > .shade {
+  display: none;
+}
+
+html.kt-art-abc #townMap .legend .swatch img {
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+html.kt-art-abc #townMap .legend .swatch-locked img {
+  filter: none;
+}
+
+html.kt-art-abc #townMap .pad > .sprite.is-locked-cutout,
+html.kt-art-abc #townMap .pad > .ghost.is-locked-cutout,
+html.kt-art-abc #townMap .pad > .sprite.is-locked-guild,
+html.kt-art-abc #townMap .pad > .ghost.is-locked-guild {
+  width: 81%;
+  left: 9.5%;
+  right: auto;
+}
+
+html.kt-art-abc #townMap .pad > .shadow,
+html.kt-art-abc #townMap .pad > [data-contact-shadow] {
+  width: calc(var(--s, 1) * 150px);
+  height: calc(var(--s, 1) * 46px);
+  left: calc(var(--s, 1) * -8px);
+  top: calc(var(--s, 1) * 112px);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cellipse/%3E%3C/svg%3E"),
+    radial-gradient(
+      ellipse calc(var(--contact) * 62px) calc(var(--contact) * 16px) at 50% 50%,
+      rgba(44, 28, 16, 0.55) 0%,
+      rgba(44, 28, 16, 0.32) 58%,
+      rgba(44, 28, 16, 0.1) 82%,
+      rgba(44, 28, 16, 0) 100%
+    );
+}
+
+#townMap #decoBar {
+  height: auto;
+  min-height: 64px;
+  flex-wrap: wrap;
+}
+
+#townMap #decoBar button[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #fff6d2, #ffe3a0);
+}
+
+#townMap .place-bar p {
+  font-size: 14px;
 }
