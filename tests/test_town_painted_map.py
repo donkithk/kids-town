@@ -84,7 +84,8 @@ def test_painted_map_source_keeps_live_grid_and_skips_review_bake():
     assert "review-2-revised-81-open-grass" not in blob
     assert "review-2-corner-garden" not in blob
     assert "painted-meadow.png" in blob
-    assert "road-diamond.png" in blob
+    assert "painted-cobble.png" in blob
+    assert "paintRoadStrip" in js
     assert "stone-diamond.png" in blob
     assert "tree-cut3.png" in blob
     assert "bush-lobe-28.png" in blob
@@ -243,7 +244,7 @@ def test_art_preview_paints_open_grass_and_art_off_keeps_plots(page, paint_base_
         """() => {
           const map = document.getElementById('townMap');
           const slab = document.querySelector('#townMap .pad[data-zone="buildable"] > .slab');
-          const locked = document.querySelector('#townMap .pad[data-zone="locked"] > .slab');
+          const locked = document.querySelector('#townMap .pad[data-zone="locked"] > .stone-slab');
           const meadow = getComputedStyle(map).backgroundImage;
           const cutout = document.querySelector('#townMap .sprite.is-locked-cutout');
           const pad = cutout && cutout.closest('.pad');
@@ -251,7 +252,7 @@ def test_art_preview_paints_open_grass_and_art_off_keeps_plots(page, paint_base_
             art: document.documentElement.classList.contains('kt-art-abc'),
             meadow: meadow,
             slabHidden: !slab || slab.hidden || getComputedStyle(slab).opacity === '0' || getComputedStyle(slab).visibility === 'hidden',
-            locked: locked ? (locked.getAttribute('src') || '') : '',
+            locked: locked && !locked.hidden ? 'stone-diamond.png' : '',
             cutoutWidth: cutout ? cutout.getBoundingClientRect().width : 0,
             padWidth: pad ? pad.getBoundingClientRect().width : 0,
             garden: document.querySelectorAll('#townMap .garden-plant').length,

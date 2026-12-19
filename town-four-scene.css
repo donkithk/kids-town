@@ -976,10 +976,10 @@ html.kt-art-abc #townMap,
 
 #townMap .pad > .road-slab {
   position: absolute;
-  width: calc(var(--s, 1) * 176px);
-  height: calc(var(--s, 1) * 126px);
-  left: calc(var(--s, 1) * -8px);
-  top: calc(var(--s, 1) * 68px);
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   z-index: 1;
 }
@@ -1002,10 +1002,14 @@ html.kt-art-abc #townMap .pad.is-buildable > .slab {
 
 html.kt-art-abc #townMap .pad.is-locked > .slab {
   filter: none;
-  width: calc(var(--s, 1) * 176px);
-  height: calc(var(--s, 1) * 126px);
-  left: calc(var(--s, 1) * -8px);
-  top: calc(var(--s, 1) * 68px);
+}
+
+#townMap .pad > .stone-slab {
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--s, 1) * -5px);
+  top: calc(var(--s, 1) * 70px);
+  pointer-events: none;
 }
 
 html.kt-art-abc #townMap .pad.is-locked > .shade {
