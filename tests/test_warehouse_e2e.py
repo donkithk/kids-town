@@ -2842,6 +2842,7 @@ def _focus_visible_cell(page, cell_x, cell_y):
           });
           const btn = pad && pad.querySelector(':scope > .cell-btn');
           if (!btn) return false;
+          if (document.activeElement === btn && !btn.matches(':focus-visible')) btn.blur();
           btn.focus({focusVisible: true});
           return document.activeElement === btn;
         }""",

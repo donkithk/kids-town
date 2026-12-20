@@ -488,6 +488,33 @@ def _probe(page):
     return page.evaluate(PROBE_JS)
 
 
+def _wait_login_stage_laid_out(page):
+    """Wait until the oak stage matches the current viewport.
+
+    layoutLoginStage() runs at boot and on resize. After a viewport change
+    and a fresh open, the first measurement can still see the previous
+    letterbox. The assertion itself stays the same.
+    """
+    page.wait_for_function(
+        """() => {
+          const fit = document.getElementById('loginFit');
+          if (!fit) return false;
+          const vw = document.documentElement.clientWidth;
+          const vh = document.documentElement.clientHeight;
+          let scale = Math.min(vw / 1280, vh / 720);
+          if (!isFinite(scale) || scale <= 0) scale = 1;
+          const rect = fit.getBoundingClientRect();
+          const w = 1280 * scale;
+          const h = 720 * scale;
+          return Math.abs(rect.width - w) <= 2
+            && Math.abs(rect.height - h) <= 2
+            && Math.abs((rect.left + rect.right) / 2 - vw / 2) <= 2
+            && Math.abs((rect.top + rect.bottom) / 2 - vh / 2) <= 2;
+        }""",
+        timeout=5000,
+    )
+
+
 def _letterbox_errors(probe, axis):
     errors = []
     stage = probe.get("stage")
@@ -654,6 +681,7 @@ def test_login_guild_stage_letterboxes(page, base_url):
     for width, height, axis in ((1000, 800, "vertical"), (1600, 720, "horizontal")):
         page.set_viewport_size({"width": width, "height": height})
         _open(page, base_url, "kid")
+        _wait_login_stage_laid_out(page)
         errors.extend(_letterbox_errors(_probe(page), axis))
     assert not errors, "\n".join(errors) + _legacy_hint(page)
 

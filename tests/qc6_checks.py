@@ -1005,6 +1005,7 @@ def focus_ring_delta(page, cell_x, cell_y):
           const slab = pad.querySelector(':scope > .slab');
           const btn = pad.querySelector(':scope > .cell-btn');
           if (!slab || !btn) return {error: 'missing slab or button'};
+          if (document.activeElement === btn && !btn.matches(':focus-visible')) btn.blur();
           btn.focus({focusVisible: true});
           const after = getComputedStyle(btn, '::after');
           const painted = after && after.content && after.content !== 'none' && after.content !== 'normal';
@@ -1576,6 +1577,11 @@ def focus_ring_shape(page, cell_x, cell_y):
   const slab = pad.querySelector(':scope > .slab');
   const btn = pad.querySelector(':scope > .cell-btn');
   if (!slab || !btn) return {error: 'missing slab or button'};
+  /* A tap can focus the cell without :focus-visible. The visible ring is
+     still painted on #focusRingLift, but this helper reads the ::after
+     geometry, which appears only after :focus-visible. Refocusing an
+     already focused pointer target does not restore that marker. */
+  if (document.activeElement === btn && !btn.matches(':focus-visible')) btn.blur();
   btn.focus({focusVisible: true});
   const after = getComputedStyle(btn, '::after');
   const painted = !!(after && after.content && after.content !== 'none' && after.content !== 'normal');
