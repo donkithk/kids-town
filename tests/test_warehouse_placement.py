@@ -156,7 +156,7 @@ def _unchanged(before_res, after_res, before_row, after_row):
 def test_unstore_inside_8x8_keeps_level_and_does_not_charge(client, family, test_db):
     """TC-API-WAREHOUSE-UNSTORE-OK 8×8 空格取出：stored=0、等級不變、唔扣任何資源。
 
-    2×2 最遠合法原點是 (6,6)。(7,7) 足跡伸出地圖，由 EDGE-7 拒絕。
+    1×1 最遠合法原點是 (7,7)。EDGE-7 確認第 7 欄與第 7 行可以放置。
     載入城鎮之後唔好再自動收倉。
     """
     kid_id = family.kid_a.id
@@ -279,7 +279,7 @@ def test_unstore_rejects_missing_negative_occupied_and_tile(client, family, test
         "negative-x": lambda: _unstore(client, kid_id, gym, -1, 0),
         "negative-y": lambda: _unstore(client, kid_id, farm, 0, -1),
         "origin-occupied": lambda: _unstore(client, kid_id, library, 2, 2),
-        "tile": lambda: _unstore(client, kid_id, bank, 4, 4),
+        "tile": lambda: _unstore(client, kid_id, bank, 5, 5),
     }
     owners = {
         "missing": library,
@@ -307,10 +307,10 @@ def test_unstore_rejects_missing_negative_occupied_and_tile(client, family, test
 
 @pytest.mark.case_id("TC-API-WAREHOUSE-UNSTORE-OVERLAP")
 def test_unstore_rejects_footprint_overlap(client, family, test_db):
-    """TC-API-WAREHOUSE-UNSTORE-OVERLAP 2×2 足跡重疊要拒絕。
+    """TC-API-WAREHOUSE-UNSTORE-OVERLAP 同一格重疊要拒絕。
 
-    已放置原點 (0,0) 佔 (0,0)–(1,1)。取出到 (1,0) 佔 (1,0)–(2,1)，重疊 (1,0) 同 (1,1)。
-    而家只檢查有冇另一行的原點落在新 2×2 上，所以會 200。
+    已放置原點 (0,0) 只佔 (0,0)。取出到 (0,0) 重疊。
+    旁邊的 (1,0) 是空格，不在這條拒絕裡。
     """
     kid_id = family.kid_a.id
     _rich(test_db, kid_id)
@@ -329,13 +329,13 @@ def test_unstore_rejects_footprint_overlap(client, family, test_db):
     login_kid(client, family)
     before_res = _resources(test_db, kid_id)
     before_row = _row(test_db, hospital)
-    response = _unstore(client, kid_id, hospital, 1, 0)
+    response = _unstore(client, kid_id, hospital, 0, 0)
     after_res = _resources(test_db, kid_id)
     after_row = _row(test_db, hospital)
     problems = []
     if response.status_code not in REJECT_STATUSES:
         problems.append(
-            f"expected 4xx for 2x2 overlap of 健身室 (0,0) and 醫院 (1,0), "
+            f"expected 4xx for overlap of 健身室 (0,0) and 醫院 (0,0), "
             f"got {response.status_code} {response_text(response)[:180]}"
         )
     problems.extend(_unchanged(before_res, after_res, before_row, after_row))
@@ -415,7 +415,7 @@ def test_stored_rows_do_not_occupy_map_cells(client, family, test_db):
 def test_new_build_on_6_6_charges_catalog_and_stays_placed(client, family, test_db):
     """TC-API-WAREHOUSE-BUILD-OK (6,6) 新建造成功，扣目錄價，GET 之後仍然 stored=0。
 
-    (7,7) 對 2×2 不合法，見 TC-API-WAREHOUSE-PLACE-EDGE-7。
+    (7,7) 對 1×1 合法，見 TC-API-WAREHOUSE-PLACE-EDGE-7。
     """
     kid_id = family.kid_a.id
     _rich(test_db, kid_id)
@@ -457,13 +457,13 @@ def _footprints_overlap(origin, other, footprint):
 
 
 @pytest.mark.case_id("TC-API-WAREHOUSE-PLACE-EDGE-7")
-def test_origin_7_sticks_out_of_2x2(client, family, test_db):
-    """TC-API-WAREHOUSE-PLACE-EDGE-7 原點 7 對 2×2 伸出 8×8。
+def test_origin_7_is_legal_for_1x1(client, family, test_db):
+    """TC-API-WAREHOUSE-PLACE-EDGE-7 原點 7 對 1×1 仍在 8×8 內。
 
-    目錄沒有每座建築自己的尺寸，全部按 2×2。合法條件是原點加足跡兩邊都不超過 8，
-    而且不與已放置建築重疊。最遠合法原點是 8-2=6。(7,0)、(0,7)、(7,7) 必須 400。
-    每個 x、y 都不超過 6 的原點都被佔住、只剩 x=7 或 y=7 空著時，省略座標的
-    新建造與存倉放回都必須 400，不扣費、不新增、不改行。
+    目錄建築都是 1×1。合法條件是原點在 0 至 7，而且不與已放置建築重疊。
+    (7,0)、(0,7)、(7,7) 必須成功。第 8 欄仍在地圖外。
+    0 至 6 的格子都被佔住、只剩第 7 欄或第 7 行空著時，省略座標的
+    新建造落到第一個空的邊緣格。
     """
     kid_id = family.kid_a.id
     columns, names = _catalog_columns(test_db)
@@ -473,36 +473,17 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
     ]
     assert not size_columns, (
         "TC-API-WAREHOUSE-PLACE-EDGE-7 setup: building_defs has a per-def size column "
-        f"{size_columns}. This case treats every catalog building as 2×2."
+        f"{size_columns}."
     )
     assert names, "TC-API-WAREHOUSE-PLACE-EDGE-7 setup: building_defs is empty"
-    footprint = 2
+    footprint = 1
     limit = 8
-    max_origin = limit - footprint
     edge = limit - 1
     targets = ((edge, 0), (0, edge), (edge, edge))
-    blockers = (
-        (0, 0), (2, 0), (5, 0),
-        (0, 2), (2, 2), (5, 2),
-        (0, 5), (2, 5), (5, 5),
-    )
-    for index, origin in enumerate(blockers):
-        for other in blockers[index + 1:]:
-            assert not _footprints_overlap(origin, other, footprint), (
-                f"EDGE-7 setup: blockers overlap {origin} {other}"
-            )
-    open_legal = [
-        (x, y)
-        for y in range(max_origin + 1)
-        for x in range(max_origin + 1)
-        if not any(_footprints_overlap((x, y), blocked, footprint) for blocked in blockers)
-    ]
-    assert open_legal == [], f"EDGE-7 setup: legal origins still open {open_legal}"
+    blockers = tuple((x, y) for y in range(limit - 1) for x in range(limit - 1))
     for origin in targets:
-        assert origin[0] + footprint > limit or origin[1] + footprint > limit, origin
-        assert not any(_footprints_overlap(origin, blocked, footprint) for blocked in blockers), (
-            f"EDGE-7 setup: {origin} overlaps a blocker, so it is not a free edge cell"
-        )
+        assert origin[0] + footprint <= limit and origin[1] + footprint <= limit, origin
+        assert origin not in blockers
 
     library = def_id(test_db, "library")
     gym = def_id(test_db, "gym")
@@ -521,21 +502,26 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
         if after_rows != before_rows:
             problems.append(f"{label} rows changed {before_rows} -> {after_rows}")
 
+    gold, materials = _cost(test_db, library)
     for cell_x, cell_y in targets:
         _clear_buildings(test_db, kid_id)
         _rich(test_db, kid_id)
         before_res = _resources(test_db, kid_id)
-        before_rows = _rows(test_db, kid_id)
         response = _place(client, kid_id, library, cell_x, cell_y)
         _list_buildings(client, kid_id)
-        rejected(
-            f"new build ({cell_x},{cell_y})",
-            response,
-            before_res,
-            _resources(test_db, kid_id),
-            before_rows,
-            _rows(test_db, kid_id),
-        )
+        after_res = _resources(test_db, kid_id)
+        rows = [row for row in _rows(test_db, kid_id) if row["def_id"] == library]
+        if response.status_code != 201:
+            problems.append(
+                f"new build ({cell_x},{cell_y}) expected 201, got {response.status_code} "
+                f"{' '.join(response_text(response).split())[:180]}"
+            )
+        if len(rows) != 1 or rows[0]["stored"] != 0 or (rows[0]["cell_x"], rows[0]["cell_y"]) != (cell_x, cell_y):
+            problems.append(f"new build ({cell_x},{cell_y}) row {rows}")
+        if after_res["points"] != before_res["points"] - gold:
+            problems.append(
+                f"new build ({cell_x},{cell_y}) gold {before_res['points']} -> {after_res['points']}"
+            )
 
         _clear_buildings(test_db, kid_id)
         _rich(test_db, kid_id)
@@ -543,13 +529,12 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
             test_db, kid_id, hospital_def, level=2, stored=0, cell_x=0, cell_y=0
         )
         before_res = _resources(test_db, kid_id)
-        before_row = _row(test_db, hospital)
         response = _move(client, kid_id, hospital, cell_x, cell_y)
         _list_buildings(client, kid_id)
         after_row = _row(test_db, hospital)
-        if response.status_code not in REJECT_STATUSES:
+        if response.status_code != 200:
             problems.append(
-                f"move ({cell_x},{cell_y}) expected 4xx, got {response.status_code} "
+                f"move ({cell_x},{cell_y}) expected 200, got {response.status_code} "
                 f"{' '.join(response_text(response).split())[:180]}"
             )
         if _resources(test_db, kid_id) != before_res:
@@ -557,8 +542,8 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
                 f"move ({cell_x},{cell_y}) resources changed "
                 f"{before_res} -> {_resources(test_db, kid_id)}"
             )
-        if after_row != before_row:
-            problems.append(f"move ({cell_x},{cell_y}) row changed {before_row} -> {after_row}")
+        if after_row["stored"] != 0 or (after_row["cell_x"], after_row["cell_y"]) != (cell_x, cell_y):
+            problems.append(f"move ({cell_x},{cell_y}) row {after_row}")
 
         _clear_buildings(test_db, kid_id)
         _rich(test_db, kid_id)
@@ -566,13 +551,12 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
             test_db, kid_id, hospital_def, level=2, stored=1, cell_x=20, cell_y=12
         )
         before_res = _resources(test_db, kid_id)
-        before_row = _row(test_db, stored)
         response = _unstore(client, kid_id, stored, cell_x, cell_y)
         _list_buildings(client, kid_id)
         after_row = _row(test_db, stored)
-        if response.status_code not in REJECT_STATUSES:
+        if response.status_code not in (200, 201):
             problems.append(
-                f"unstore ({cell_x},{cell_y}) expected 4xx, got {response.status_code} "
+                f"unstore ({cell_x},{cell_y}) expected 200, got {response.status_code} "
                 f"{' '.join(response_text(response).split())[:180]}"
             )
         if _resources(test_db, kid_id) != before_res:
@@ -580,10 +564,8 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
                 f"unstore ({cell_x},{cell_y}) resources changed "
                 f"{before_res} -> {_resources(test_db, kid_id)}"
             )
-        if after_row != before_row:
-            problems.append(
-                f"unstore ({cell_x},{cell_y}) row changed {before_row} -> {after_row}"
-            )
+        if after_row["stored"] != 0 or (after_row["cell_x"], after_row["cell_y"]) != (cell_x, cell_y):
+            problems.append(f"unstore ({cell_x},{cell_y}) row {after_row}")
 
     def plant_blockers():
         for cell_x, cell_y in blockers:
@@ -593,17 +575,21 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
     _rich(test_db, kid_id)
     plant_blockers()
     before_res = _resources(test_db, kid_id)
-    before_rows = _rows(test_db, kid_id)
     response = _place(client, kid_id, library, omit=True)
     _list_buildings(client, kid_id)
-    rejected(
-        "auto new build with only edge cells free",
-        response,
-        before_res,
-        _resources(test_db, kid_id),
-        before_rows,
-        _rows(test_db, kid_id),
-    )
+    after_res = _resources(test_db, kid_id)
+    placed = [row for row in _rows(test_db, kid_id) if row["def_id"] == library]
+    if response.status_code != 201:
+        problems.append(
+            "auto new build with only edge cells free expected 201, got "
+            f"{response.status_code} {' '.join(response_text(response).split())[:180]}"
+        )
+    if len(placed) != 1 or placed[0]["stored"] != 0 or (placed[0]["cell_x"], placed[0]["cell_y"]) != (7, 0):
+        problems.append(f"auto new build edge row {placed}")
+    if after_res["points"] != before_res["points"] - gold:
+        problems.append(
+            f"auto new build gold {before_res['points']} -> {after_res['points']}"
+        )
 
     _clear_buildings(test_db, kid_id)
     _rich(test_db, kid_id)
@@ -612,15 +598,14 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
     )
     plant_blockers()
     before_res = _resources(test_db, kid_id)
-    before_row = _row(test_db, stored_library)
     before_count = len(_rows(test_db, kid_id))
     response = _place(client, kid_id, library, omit=True)
     _list_buildings(client, kid_id)
     after_row = _row(test_db, stored_library)
     after_count = len(_rows(test_db, kid_id))
-    if response.status_code not in REJECT_STATUSES:
+    if response.status_code not in (200, 201):
         problems.append(
-            "auto reuse with only edge cells free expected 4xx, got "
+            "auto reuse with only edge cells free expected success, got "
             f"{response.status_code} {' '.join(response_text(response).split())[:180]}"
         )
     if _resources(test_db, kid_id) != before_res:
@@ -628,10 +613,10 @@ def test_origin_7_sticks_out_of_2x2(client, family, test_db):
             "auto reuse charged "
             f"{before_res} -> {_resources(test_db, kid_id)}"
         )
-    if after_row != before_row or after_count != before_count:
+    if after_row["stored"] != 0 or (after_row["cell_x"], after_row["cell_y"]) != (7, 0) or after_count != before_count:
         problems.append(
-            "auto reuse must keep the stored row and add nothing; "
-            f"row {before_row} -> {after_row}; count {before_count} -> {after_count}"
+            "auto reuse must place the stored row on (7,0) and add nothing; "
+            f"row {after_row}; count {before_count} -> {after_count}"
         )
 
     assert not problems, "TC-API-WAREHOUSE-PLACE-EDGE-7: " + " | ".join(problems)
@@ -705,7 +690,7 @@ def test_new_build_rejects_missing_negative_occupied_and_tile(client, family, te
     calls = (
         ("negative", "gym", lambda: _place(client, kid_id, def_id(test_db, "gym"), -1, 0)),
         ("origin-occupied", "library", lambda: _place(client, kid_id, def_id(test_db, "library"), 2, 2)),
-        ("tile", "farm", lambda: _place(client, kid_id, def_id(test_db, "farm"), 4, 4)),
+        ("tile", "farm", lambda: _place(client, kid_id, def_id(test_db, "farm"), 5, 5)),
     )
     problems = []
     for name, _key, call in calls:
@@ -764,7 +749,7 @@ def test_new_build_rejects_missing_negative_occupied_and_tile(client, family, te
 
 @pytest.mark.case_id("TC-API-WAREHOUSE-BUILD-OVERLAP")
 def test_new_build_rejects_footprint_overlap_without_charge(client, family, test_db):
-    """TC-API-WAREHOUSE-BUILD-OVERLAP 新屋 2×2 撞到已放置足跡：4xx，唔扣、唔新增、唔入倉。"""
+    """TC-API-WAREHOUSE-BUILD-OVERLAP 新屋撞到已放置的同一格：4xx，唔扣、唔新增、唔入倉。"""
     kid_id = family.kid_a.id
     _rich(test_db, kid_id)
     insert_building(
@@ -773,7 +758,7 @@ def test_new_build_rejects_footprint_overlap_without_charge(client, family, test
     login_kid(client, family)
     before_res = _resources(test_db, kid_id)
     before_rows = _rows(test_db, kid_id)
-    response = _place(client, kid_id, def_id(test_db, "library"), 1, 0)
+    response = _place(client, kid_id, def_id(test_db, "library"), 0, 0)
     _list_buildings(client, kid_id)
     after_res = _resources(test_db, kid_id)
     after_rows = _rows(test_db, kid_id)
@@ -787,7 +772,7 @@ def test_new_build_rejects_footprint_overlap_without_charge(client, family, test
     if after_rows != before_rows:
         problems.append(f"rows changed {before_rows} -> {after_rows}")
     assert not problems, (
-        "TC-API-WAREHOUSE-BUILD-OVERLAP: 圖書館 at (1,0) overlaps 健身室 2x2 at (0,0). "
+        "TC-API-WAREHOUSE-BUILD-OVERLAP: 圖書館 at (0,0) overlaps 健身室 at (0,0). "
         "Expected reject, no resources deducted, no new row, nothing stored. "
         + " | ".join(problems)
     )
@@ -960,10 +945,9 @@ def test_move_outside_8x8_is_rejected_and_stays_placed(client, family, test_db):
 
 @pytest.mark.case_id("TC-API-WAREHOUSE-MOVE-OVERLAP")
 def test_move_rejects_footprint_overlap(client, family, test_db):
-    """TC-API-WAREHOUSE-MOVE-OVERLAP 移去另一座已放置屋的 2×2 足跡要 4xx，資料不變。
+    """TC-API-WAREHOUSE-MOVE-OVERLAP 移去另一座已放置屋的同一格要 4xx，資料不變。
 
-    健身室原點 (0,0) 佔 (0,0)–(1,1)。醫院由 (4,0) 移到 (1,0) 佔 (1,0)–(2,1)。
-    而家只檢查有冇另一行的原點落在新 2×2 上，所以會 200。
+    健身室原點 (0,0) 只佔 (0,0)。醫院由 (4,0) 移到 (0,0)。
     """
     kid_id = family.kid_a.id
     _rich(test_db, kid_id)
@@ -976,13 +960,13 @@ def test_move_rejects_footprint_overlap(client, family, test_db):
     login_kid(client, family)
     before_res = _resources(test_db, kid_id)
     before_row = _row(test_db, hospital)
-    response = _move(client, kid_id, hospital, 1, 0)
+    response = _move(client, kid_id, hospital, 0, 0)
     after_res = _resources(test_db, kid_id)
     after_row = _row(test_db, hospital)
     problems = []
     if response.status_code not in REJECT_STATUSES:
         problems.append(
-            f"expected 4xx for 2x2 overlap of 健身室 (0,0) and 醫院 (1,0), "
+            f"expected 4xx for overlap of 健身室 (0,0) and 醫院 (0,0), "
             f"got {response.status_code} {response_text(response)[:180]}"
         )
     problems.extend(_unchanged(before_res, after_res, before_row, after_row))
@@ -1032,7 +1016,7 @@ def test_move_onto_stored_leftover_coords_succeeds(client, family, test_db):
 
 @pytest.mark.case_id("TC-API-WAREHOUSE-MOVE-OK")
 def test_move_inside_8x8_keeps_level_and_does_not_charge(client, family, test_db):
-    """TC-API-WAREHOUSE-MOVE-OK 移到 (6,6) 成功。 (7,7) 對 2×2 不合法，見 EDGE-7。"""
+    """TC-API-WAREHOUSE-MOVE-OK 移到 (6,6) 成功。 (7,7) 對 1×1 合法，見 EDGE-7。"""
     kid_id = family.kid_a.id
     _rich(test_db, kid_id)
     hospital = insert_building(
@@ -1323,7 +1307,7 @@ def test_region_buildings_use_8x8_after_unlock(client, family, test_db):
         )
         before_res = _resources(test_db, kid_id)
         before_rows = _rows(test_db, kid_id)
-        response = _place(client, kid_id, def_id(test_db, key), 1, 0)
+        response = _place(client, kid_id, def_id(test_db, key), 0, 0)
         _reload_placement(client, kid_id)
         after_res = _resources(test_db, kid_id)
         after_rows = _rows(test_db, kid_id)
@@ -1333,7 +1317,7 @@ def test_region_buildings_use_8x8_after_unlock(client, family, test_db):
                 problems.append(f"{name} overlap region_locked changed data")
         elif response.status_code not in REJECT_STATUSES or after_res != before_res or after_rows != before_rows:
             problems.append(
-                f"{name} at (1,0) overlaps 健身室 (0,0); expected 4xx, no charge, no new row; "
+                f"{name} at (0,0) overlaps 健身室 (0,0); expected 4xx, no charge, no new row; "
                 f"got HTTP {response.status_code} {response_text(response)[:140]}; "
                 f"resources {before_res} -> {after_res}; rows {after_rows}"
             )

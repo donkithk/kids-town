@@ -455,10 +455,10 @@
     return null;
   }
 
-  /* Catalog square side. A missing footprint stays 2. */
+  /* Catalog square side. A missing footprint stays 1. */
   function footprintOf(def) {
     var n = parseInt(def && def.footprint, 10);
-    if (!isFinite(n) || n < 1) return 2;
+    if (!isFinite(n) || n < 1) return 1;
     return n;
   }
 

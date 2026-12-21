@@ -527,7 +527,7 @@ def _building_origins(test_db_path, kid_id):
 
 
 def _pick_free_valid_plot(page, origins):
-    """Choose a 2×2 that does not overlap existing building origins (DB).
+    """Choose a 1×1 cell that does not overlap existing building origins (DB).
 
     `let townData` is not on window, so occupancy is passed from SQLite.
     Frontend .valid-plot overlay uses plot_idx, not cell_x/cell_y.
@@ -537,18 +537,14 @@ def _pick_free_valid_plot(page, origins):
           const used = new Set();
           (origins || []).forEach(b => {
             const x = b.x || 0, y = b.y || 0;
-            for (let dy = 0; dy < 2; dy++)
-              for (let dx = 0; dx < 2; dx++)
-                used.add((x + dx) + ',' + (y + dy));
+            used.add(x + ',' + y);
           });
           const plots = [...document.querySelectorAll('.valid-plot')];
           for (const el of plots) {
             const px = parseInt(el.dataset.px, 10);
             const py = parseInt(el.dataset.py, 10);
             let ok = true;
-            for (let dy = 0; dy < 2 && ok; dy++)
-              for (let dx = 0; dx < 2 && ok; dx++)
-                if (used.has((px + dx) + ',' + (py + dy))) ok = false;
+            if (used.has(px + ',' + py)) ok = false;
             if (ok) return {px, py};
           }
           return null;
@@ -562,7 +558,7 @@ def _pick_free_valid_plot(page, origins):
 def _finish_placement_on_empty_cell(page, building_name, test_db_path, kid_id):
     """startPlacement 之後：見到放置 bar → 點綠色空地 → 確認 → 地圖出現建築。
 
-    Product uses `.valid-plot` (2×2 green overlay) rather than `.empty-cell`
+    Product uses `.valid-plot` (1×1 green overlay) rather than `.empty-cell`
     (empty-cell clicks are ignored while placementDefId is set). Confirm is
     required by the current UI (selectPlacePos + confirmPlaceBuilding).
     """
@@ -575,7 +571,7 @@ def _finish_placement_on_empty_cell(page, building_name, test_db_path, kid_id):
     page.locator(".valid-plot").first.wait_for(state="visible", timeout=8000)
     before = page.locator(".town-building").count()
     picked = _pick_free_valid_plot(page, _building_origins(test_db_path, kid_id))
-    # Product stacks overlapping 2×2 hit targets. Dispatch the DOM click so
+    # Dispatch the DOM click so
     # selectPlacePos runs. (B) still walks this on a real device.
     page.locator(
         f'.valid-plot[data-px="{picked["px"]}"][data-py="{picked["py"]}"]'
@@ -1724,10 +1720,10 @@ def _unbuilt_mark(text):
 
 
 def _town_legal_origins(occupied):
-    footprint = 2
+    footprint = 1
     found = []
-    for y in range(7):
-        for x in range(7):
+    for y in range(8):
+        for x in range(8):
             blocked = False
             for ox, oy in occupied:
                 if not (
@@ -1819,8 +1815,8 @@ def _enter_scene3(page, case_id, detail=None):
     )
     missing_frames = _legal_frames_missing(page, [(x, y) for _name, x, y in TOWN_UX_SEED])
     assert not missing_frames, (
-        f"{case_id}: scene 2 must gold-frame every legal 2×2 origin "
-        f"(missing {missing_frames}). Index 7 and other illegal empties need not be gold. "
+        f"{case_id}: scene 2 must gold-frame every legal 1×1 origin "
+        f"(missing {missing_frames}). "
         "Scene 1 must not be left glowing."
     )
     go = _go_place_button(page)
@@ -1935,8 +1931,8 @@ def test_town_ux_scene2_gold_pads_and_building_list(
     _enter_scene2(page, "TC-FE-TOWN-UX-02")
     missing_frames = _legal_frames_missing(page, [(x, y) for _name, x, y in TOWN_UX_SEED])
     assert not missing_frames, (
-        "TC-FE-TOWN-UX-02: after 「我要起屋」, every legal 2×2 origin shows a gold frame. "
-        f"missing={missing_frames}. Index 7 need not be gold. {TOWN_UX_RED}"
+        "TC-FE-TOWN-UX-02: after 「我要起屋」, every legal 1×1 origin shows a gold frame. "
+        f"missing={missing_frames}. {TOWN_UX_RED}"
     )
     go = _go_place_button(page)
     if go.count() == 0 or not go.first.is_visible():
@@ -2791,14 +2787,14 @@ def _open_store_tab(page):
 
 
 def _pick_in_grid_valid_plot(page):
-    """A legacy .valid-plot whose 2×2 stays inside col 0..7 × row 0..7."""
+    """A legacy .valid-plot whose 1×1 stays inside col 0..7 × row 0..7."""
     return page.evaluate(
         """() => {
           const plots = [...document.querySelectorAll('.valid-plot')];
           for (const el of plots) {
             const px = parseInt(el.dataset.px, 10);
             const py = parseInt(el.dataset.py, 10);
-            if (px >= 0 && py >= 0 && px <= 6 && py <= 6) return {px, py};
+            if (px >= 0 && py >= 0 && px <= 7 && py <= 7) return {px, py};
           }
           return null;
         }"""

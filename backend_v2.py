@@ -1641,24 +1641,24 @@ def warehouse_legacy_out_of_grid(db, kid_id):
 
 
 # Square side of each catalog building. Placement and /api/building-defs read this
-# through _footprint on every check. Unknown names default to 2 inside that helper.
+# through _footprint on every check. Unknown names default to 1 inside that helper.
 _BUILDING_FOOTPRINT = {
-    "圖書館": 2,
-    "健身室": 2,
-    "農場": 2,
-    "商店": 2,
-    "醫院": 2,
-    "探險公會": 2,
-    "工坊": 2,
-    "燈塔": 2,
-    "競技場": 2,
-    "天文台": 2,
-    "銀行": 2,
+    "圖書館": 1,
+    "健身室": 1,
+    "農場": 1,
+    "商店": 1,
+    "醫院": 1,
+    "探險公會": 1,
+    "工坊": 1,
+    "燈塔": 1,
+    "競技場": 1,
+    "天文台": 1,
+    "銀行": 1,
 }
 
 
 def _footprint(building_type):
-    """Square side for one catalog building. Unknown types are 2.
+    """Square side for one catalog building. Unknown types are 1.
 
     `building_type` is a name, or a row/dict with `name`. This is the only
     place placement code turns a building into a size.
@@ -1671,13 +1671,13 @@ def _footprint(building_type):
             name = building_type["name"]
         except Exception:
             name = None
-    raw = _BUILDING_FOOTPRINT.get(name, 2) if name else 2
+    raw = _BUILDING_FOOTPRINT.get(name, 1) if name else 1
     try:
         size = int(raw)
     except (TypeError, ValueError):
-        size = 2
+        size = 1
     if size < 1:
-        size = 2
+        size = 1
     return size
 
 
@@ -1701,7 +1701,7 @@ def _origin_fits(cx, cy, footprint):
     """True when this building's footprint starting here stays inside the 8×8 map.
 
     Last legal origin is (cols - footprint, rows - footprint). The size comes
-    from _footprint. A size of 2 ends at (6, 6); (7, 0) sticks out.
+    from _footprint. A size of 1 ends at (7, 7); (8, 0) is outside the map.
     """
     return (
         cx >= 0 and cy >= 0

@@ -103,7 +103,7 @@ def test_second_post_removes_tile_without_refund(client, family, test_db, prod_b
 
 @pytest.mark.case_id("TC-API-TOWN-TILE-04")
 def test_tile_blocks_building_footprint(client, family, test_db, prod_bytes):
-    """TC-API-TOWN-TILE-04 裝飾佔用 2×2 足跡內任何一格，就不能在該原點起屋。"""
+    """TC-API-TOWN-TILE-04 裝飾佔用的那一格不能起屋。旁邊空格仍可起屋。"""
     kid_id = family.kid_a.id
     set_kid_points(test_db, kid_id, 800)
     grant_inventory(test_db, kid_id, {"wood": 40, "brick": 40, "glass": 10, "gear": 10, "gem": 4})
@@ -111,17 +111,27 @@ def test_tile_blocks_building_footprint(client, family, test_db, prod_bytes):
     assert _place_tile(client, kid_id, 4, 4, "tree").status_code == 200
     blocked = client.post(
         f"/api/kids/{kid_id}/buildings",
-        json={"def_id": def_id(test_db, "library"), "cell_x": 3, "cell_y": 3},
+        json={"def_id": def_id(test_db, "library"), "cell_x": 4, "cell_y": 4},
     )
     assert blocked.status_code in (400, 409), blocked.get_data(as_text=True)
     assert "裝飾" in (blocked.get_json() or {}).get("error", "")
+    beside = client.post(
+        f"/api/kids/{kid_id}/buildings",
+        json={"def_id": def_id(test_db, "library"), "cell_x": 3, "cell_y": 4},
+    )
+    assert beside.status_code == 201, beside.get_data(as_text=True)
     db = connect_db(test_db)
     row = db.execute(
-        "SELECT id FROM buildings WHERE kid_id=? AND cell_x=3 AND cell_y=3 AND stored=0",
+        "SELECT id FROM buildings WHERE kid_id=? AND cell_x=4 AND cell_y=4 AND stored=0",
+        (kid_id,),
+    ).fetchone()
+    neighbor = db.execute(
+        "SELECT id FROM buildings WHERE kid_id=? AND cell_x=3 AND cell_y=4 AND stored=0",
         (kid_id,),
     ).fetchone()
     db.close()
     assert row is None
+    assert neighbor is not None
     _prod_untouched(prod_bytes)
 
 
@@ -134,13 +144,16 @@ def test_tile_rejects_building_outside_and_poor(client, family, test_db, prod_by
         test_db, kid_id, def_id(test_db, "gym"), level=1, stored=0, cell_x=2, cell_y=0
     )
     login_kid(client, family)
-    on_building = _place_tile(client, kid_id, 3, 1, "road")
+    on_building = _place_tile(client, kid_id, 2, 0, "road")
     assert on_building.status_code in (400, 409), on_building.get_data(as_text=True)
+    beside = _place_tile(client, kid_id, 3, 0, "tree")
+    assert beside.status_code == 200, beside.get_data(as_text=True)
     outside = _place_tile(client, kid_id, 8, 0, "road")
     assert outside.status_code == 400, outside.get_data(as_text=True)
     set_kid_points(test_db, kid_id, 4)
     poor = _place_tile(client, kid_id, 6, 6, "road")
     assert poor.status_code == 400, poor.get_data(as_text=True)
     tiles = _town_tiles(client, kid_id)
-    assert tiles == []
+    assert len(tiles) == 1
+    assert tiles[0]["cell_x"] == 3 and tiles[0]["cell_y"] == 0 and tiles[0]["tile_type"] == "tree"
     _prod_untouched(prod_bytes)

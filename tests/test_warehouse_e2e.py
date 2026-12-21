@@ -782,7 +782,7 @@ def test_storage_card_shows_name_level_and_takeout_only(page, base_url, warehous
 
 
 MAP_N = 8
-FOOTPRINT = 2
+FOOTPRINT = 1
 UNSTORE_SCENE2_HINT = "請點選空地，放回「圖書館」。不扣除金幣和材料。"
 IDLE_SCENE2_HINT = "請點選金色空地，或打開清單選擇要興建的建築物。"
 EMPTY_PICKED_HINT = "已選擇空地。請打開清單，選擇要興建的建築物。"
@@ -1293,9 +1293,9 @@ def test_new_build_scene2_still_places_and_charges_once(page, base_url, warehous
     idle_text = _hint(page)["ready"]
     gold = _gold_cells(page)
     legal_gold = [cell for cell in gold if cell[0] <= MAP_N - FOOTPRINT and cell[1] <= MAP_N - FOOTPRINT]
-    assert legal_gold, f"new-build Scene 2 has no gold cell with index <= 6. gold={gold}"
+    assert legal_gold, f"new-build Scene 2 has no gold cell with index <= 7. gold={gold}"
     cell_x, cell_y = legal_gold[0]
-    assert cell_x <= 6 and cell_y <= 6
+    assert cell_x <= 7 and cell_y <= 7
     _click_cell(page, cell_x, cell_y)
     page.locator("#listLauncher").click()
     page.locator("#palette").wait_for(state="visible", timeout=8000)
@@ -1454,11 +1454,7 @@ def _scene_aria(page):
 
 
 def _full_blockers():
-    origins = (
-        (0, 0), (2, 0), (5, 0),
-        (0, 2), (2, 2), (5, 2),
-        (0, 5), (2, 5), (5, 5),
-    )
+    origins = tuple((x, y) for y in range(8) for x in range(8))
     rows = [
         {"name": "健身室", "level": 1, "stored": 0, "cell_x": x, "cell_y": y}
         for x, y in origins
@@ -1871,7 +1867,7 @@ def test_new_build_scene2_gold_matches_legal_origins(page, base_url, warehouse_d
     page.locator("#uxPlaceBar").wait_for(state="visible", timeout=8000)
     scene3 = _mark_gold_cells(page)
     scene3_set = set(scene3)
-    footprint = {(0, 0), (1, 0), (0, 1), (1, 1)}
+    footprint = {(0, 0)}
     if len(scene3_set) > len(legal):
         problems.append(f"scene 3 gold count {len(scene3_set)} > legal {len(legal)}")
     outside = sorted(cell for cell in scene3_set if cell not in legal and cell not in footprint)
@@ -1883,7 +1879,7 @@ def test_new_build_scene2_gold_matches_legal_origins(page, base_url, warehouse_d
 @pytest.mark.case_id("TC-FE-WAREHOUSE-OFFGRID-TOAST")
 @pytest.mark.parametrize("mode", ["unstore", "new-build"])
 def test_offgrid_cell_uses_cannot_fit_toast(page, base_url, warehouse_db, warehouse_ids, mode):
-    """TC-FE-WAREHOUSE-OFFGRID-TOAST 放不下與已經有建築物用不同提示。"""
+    """TC-FE-WAREHOUSE-OFFGRID-TOAST 第 7 欄與旁邊空格可以選；已佔用格仍提示已經有建築物。"""
     kid_id = warehouse_ids["kid_id"]
     _reset_kid(
         warehouse_db,
@@ -1905,24 +1901,20 @@ def test_offgrid_cell_uses_cannot_fit_toast(page, base_url, warehouse_db, wareho
         _enter_new_build_scene2(page)
         _pick_unbuilt(page, "醫院")
     problems = []
-    edge = page.locator("#townMap").get_by_role("button", name=re.compile(r"第\s*8\s*欄第\s*1\s*行"))
-    if edge.count() == 0:
-        target = (1, 0)
-    else:
-        target = (7, 0)
-    _click_cell(page, *target)
-    toast = _wait_toast(page)
-    problems.extend(_toast_info_problems(toast, CANNOT_FIT_TOAST))
-    _click_cell(page, 1, 0)
-    collide = _wait_toast(page)
-    problems.extend(
-        [f"collision (1,0): {item}" for item in _toast_info_problems(collide, CANNOT_FIT_TOAST)]
-    )
+    gold = set(_gold_cells(page))
+    for cell in ((7, 0), (1, 0)):
+        if cell not in gold:
+            problems.append(f"{cell} is not gold. gold sample={sorted(gold)[:12]}")
     _click_cell(page, 0, 0)
     occupied = _wait_toast(page)
     problems.extend(
         [f"occupied (0,0): {item}" for item in _toast_info_problems(occupied, OCCUPIED_TOAST)]
     )
+    if mode == "new-build":
+        _click_cell(page, 7, 0)
+        problems.extend(_selected_cell_problems(_cell_choice(page, 7, 0), (7, 0), True))
+        _click_cell(page, 1, 0)
+        problems.extend(_selected_cell_problems(_cell_choice(page, 1, 0), (1, 0), True))
     if not _resources_same(warehouse_db, kid_id, before_points, before_items):
         problems.append("resources changed")
     if _kid_rows(warehouse_db, kid_id) != before_rows:
@@ -2340,9 +2332,9 @@ def _install_min_footprint_catalog(page):
     """GET /api/building-defs gains footprint. Existing rows are 2; one new row is 1.
 
     ba93ca9's catalog objects have no footprint, width, height, or size key.
-    town-four-scene.js uses a hard-coded FOOTPRINT = 2. The product must read
-    `footprint` (square side) from each def. A missing key stays 2, so the
-    default catalog still treats (5,7) as unfit.
+    town-four-scene.js reads each def. The product must read
+    `footprint` (square side) from each def. A missing key stays 1. This case
+    still injects footprint 2 on the catalog so (5,7) is unfit for 工坊.
     """
     seen = {"keys": None}
 
@@ -2446,7 +2438,7 @@ def _must_not_enter_scene3(page, origin, phrase):
 
 @pytest.mark.case_id("TC-FE-BUILD-UNFIT-PRESELECT")
 def test_unfit_cell_is_not_preselected(page, base_url, warehouse_db, warehouse_ids):
-    """TC-FE-BUILD-UNFIT-PRESELECT (a) 未選建築時，放不下或已佔用的格不能選。"""
+    """TC-FE-BUILD-UNFIT-PRESELECT (a) 未選建築時，第 7 行與旁邊空格可以選，已佔用的格不能選。"""
     kid_id = warehouse_ids["kid_id"]
     _reset_kid(
         warehouse_db,
@@ -2459,25 +2451,17 @@ def test_unfit_cell_is_not_preselected(page, base_url, warehouse_db, warehouse_i
     _enter_new_build_scene2(page)
     problems = []
     gold = set(_mark_gold_cells(page))
-    for cell in ((5, 7),):
-        if cell in gold:
-            problems.append(f"{cell} is gold before a building is chosen")
+    for cell in ((5, 7), (1, 0)):
+        if cell not in gold:
+            problems.append(f"{cell} is not gold before a building is chosen")
         _click_cell(page, *cell)
-        toast = _wait_toast(page)
-        problems.extend(_toast_info_problems(toast, CANNOT_FIT_TOAST))
-        problems.extend(_server_error_problems(toast, RANGE_ERROR))
-        problems.extend(_selected_cell_problems(_cell_choice(page, *cell), cell, False))
-    _pick_unbuilt(page, "工坊")
-    hint = _hint(page)["ready"]
-    if hint == "已選擇「工坊」和這個位置。":
-        problems.append(f"picking 工坊 kept the unfit cell. hint={hint!r}")
-    problems.extend(_must_not_enter_scene3(page, (5, 7), RANGE_ERROR))
+        problems.extend(_selected_cell_problems(_cell_choice(page, *cell), cell, True))
     _relogin(page, base_url)
     _enter_new_build_scene2(page)
-    occupied = (1, 0)
+    occupied = (0, 0)
     gold = set(_mark_gold_cells(page))
     if occupied in gold:
-        problems.append(f"{occupied} footprint cell is gold before a building is chosen")
+        problems.append(f"{occupied} occupied cell is gold before a building is chosen")
     _click_cell(page, *occupied)
     toast = _wait_toast(page)
     problems.extend(
