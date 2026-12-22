@@ -315,7 +315,7 @@ def _login(page, base_url, username):
     page.goto(f"{base_url}/kids/")
     page.locator("#loginUsername").fill(username)
     page.locator("#loginPassword").fill(TEST_KID_PIN)
-    page.get_by_role("button", name="🚪 登入").click()
+    page.get_by_role("button", name="進入小鎮").click()
     page.locator("#app").wait_for(state="visible", timeout=8000)
 
 

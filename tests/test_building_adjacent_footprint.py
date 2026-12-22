@@ -3,9 +3,9 @@
 Product contract: two footprints may share an edge. There is no required
 empty cell between them. A real area overlap stays blocked.
 
-Catalog buildings are 2×2 (`backend_v2._BUILDING_FOOTPRINT`). Touching means
-the next origin is exactly one footprint side away — (0,0) beside (2,0) —
-not (1,0), which is area overlap. Empty temp DB and synthetic kids only.
+Catalog buildings are 1×1 (`backend_v2._BUILDING_FOOTPRINT`). Touching means
+the next origin is the neighboring cell — (0,0) beside (1,0).
+The same cell is area overlap. Empty temp DB and synthetic kids only.
 Does not open kids_town.db.
 """
 from __future__ import annotations
@@ -169,15 +169,15 @@ def test_half_open_overlap_allows_shared_edge(client, family, test_db):
 
     Half-open squares: [x, x+size) × [y, y+size). `ax + a_size <= bx` means
     the two squares may touch. A strict `<` would reject that touch and force
-    a one-cell gap. Catalog names are all size 2, and `/api/building-defs`
+    a one-cell gap. Catalog names are all size 1, and `/api/building-defs`
     reports that same size.
     """
     problems = []
     for name, size in backend._BUILDING_FOOTPRINT.items():
-        if backend._footprint(name) != 2 or size != 2:
+        if backend._footprint(name) != 1 or size != 1:
             problems.append(f"catalog {name} footprint {backend._footprint(name)} / table {size}")
-    if backend._footprint(None) != 2 or backend._footprint("not-a-building") != 2:
-        problems.append("unknown footprint must stay 2")
+    if backend._footprint(None) != 1 or backend._footprint("not-a-building") != 1:
+        problems.append("unknown footprint must stay 1")
 
     login_kid(client, family)
     listed = client.get("/api/building-defs")
@@ -190,8 +190,8 @@ def test_half_open_overlap_allows_shared_edge(client, family, test_db):
             if not row:
                 problems.append(f"building-defs missing {name}")
                 continue
-            if row.get("footprint") != 2:
-                problems.append(f"{name} API footprint {row.get('footprint')!r}, expected 2")
+            if row.get("footprint") != 1:
+                problems.append(f"{name} API footprint {row.get('footprint')!r}, expected 1")
 
     for ax, ay, a_size, bx, by, b_size, overlaps, why in OVERLAP_MATRIX:
         got = backend._footprints_overlap(ax, ay, a_size, bx, by, b_size)
@@ -207,16 +207,19 @@ def test_half_open_overlap_allows_shared_edge(client, family, test_db):
         test_db, kid_id, def_id(test_db, "gym"), level=1, stored=0, cell_x=0, cell_y=0
     )
     db = connect_db(test_db)
-    allowed, allowed_status = backend._placement_blocked(db, kid_id, 2, 0, None, 2)
-    blocked, blocked_status = backend._placement_blocked(db, kid_id, 1, 0, None, 2)
-    south, south_status = backend._placement_blocked(db, kid_id, 0, 2, None, 2)
+    allowed, allowed_status = backend._placement_blocked(db, kid_id, 1, 0, None, 1)
+    blocked, blocked_status = backend._placement_blocked(db, kid_id, 0, 0, None, 1)
+    south, south_status = backend._placement_blocked(db, kid_id, 0, 1, None, 1)
+    edge, edge_status = backend._placement_blocked(db, kid_id, 7, 7, None, 1)
     db.close()
     if (allowed, allowed_status) != (None, None):
-        problems.append(f"_placement_blocked (2,0) {allowed!r} {allowed_status}")
+        problems.append(f"_placement_blocked (1,0) {allowed!r} {allowed_status}")
     if (south, south_status) != (None, None):
-        problems.append(f"_placement_blocked (0,2) {south!r} {south_status}")
+        problems.append(f"_placement_blocked (0,1) {south!r} {south_status}")
+    if (edge, edge_status) != (None, None):
+        problems.append(f"_placement_blocked (7,7) {edge!r} {edge_status}")
     if (blocked, blocked_status) != (OCCUPIED_ERROR, 400):
-        problems.append(f"_placement_blocked (1,0) {blocked!r} {blocked_status}")
+        problems.append(f"_placement_blocked (0,0) {blocked!r} {blocked_status}")
     assert not problems, "TC-API-BUILD-ADJACENT-01: " + " | ".join(problems)
 
 
@@ -224,18 +227,18 @@ def test_half_open_overlap_allows_shared_edge(client, family, test_db):
 def test_place_edge_adjacent_footprints_succeed(client, family, test_db):
     """TC-API-BUILD-ADJACENT-02 New builds may share an edge. No empty cell required.
 
-    East pack origins (0,0), (2,0), (4,0), (6,0) and the south pack
-    (0,0), (0,2), (0,4), (0,6) put 2×2 footprints against each other and
-    against the map edge. Also: approach from the west and the north, a
-    partial edge, and a corner-only touch. Each success is HTTP 201, the
+    East pack origins (0,0), (1,0), (2,0), (7,0) and the south pack
+    (0,0), (0,1), (0,2), (0,7) put 1×1 footprints against each other and
+    on the map edge. Also: approach from the west and the north, and a
+    corner-only touch. Each success is HTTP 201, the
     row stays stored=0 on that origin, and the catalog price is charged once.
     """
     kid_id = family.kid_a.id
     login_kid(client, family)
     problems = []
     packs = (
-        ("east", ((0, 0), (2, 0), (4, 0), (6, 0))),
-        ("south", ((0, 0), (0, 2), (0, 4), (0, 6))),
+        ("east", ((0, 0), (1, 0), (2, 0), (7, 0))),
+        ("south", ((0, 0), (0, 1), (0, 2), (0, 7))),
     )
     names = ("健身室", "醫院", "農場", "圖書館")
     for label, origins in packs:
@@ -270,20 +273,19 @@ def test_place_edge_adjacent_footprints_succeed(client, family, test_db):
             if row["stored"] != 0 or (row["cell_x"], row["cell_y"]) != origin:
                 problems.append(f"{label} row {row} expected stored=0 at {origin}")
         for index, origin in enumerate(placed):
-            mine = _cells(*origin, 2)
+            mine = _cells(*origin, 1)
             for other in placed[index + 1:]:
-                theirs = _cells(*other, 2)
+                theirs = _cells(*other, 1)
                 if not mine.isdisjoint(theirs):
                     problems.append(f"{label} {origin} overlaps {other}")
-                if abs(origin[0] - other[0]) + abs(origin[1] - other[1]) == 2:
+                if abs(origin[0] - other[0]) + abs(origin[1] - other[1]) == 1:
                     if not _shares_edge(mine, theirs):
                         problems.append(f"{label} {origin} does not share an edge with {other}")
 
     singles = (
-        ("west", "健身室", 2, 0, "醫院", 0, 0),
-        ("north", "健身室", 0, 2, "醫院", 0, 0),
-        ("partial-east", "健身室", 0, 0, "醫院", 2, 1),
-        ("corner", "健身室", 0, 0, "醫院", 2, 2),
+        ("west", "健身室", 1, 0, "醫院", 0, 0),
+        ("north", "健身室", 0, 1, "醫院", 0, 0),
+        ("corner", "健身室", 0, 0, "醫院", 1, 1),
     )
     for label, anchor_name, ax, ay, new_name, nx, ny in singles:
         _clear_buildings(test_db, kid_id)
@@ -309,8 +311,8 @@ def test_place_edge_adjacent_footprints_succeed(client, family, test_db):
         rows = _rows(test_db, kid_id)
         if len(rows) != len(before_rows) + 1:
             problems.append(f"{label} expected one new row, {before_rows} -> {rows}")
-        anchor_cells = _cells(ax, ay, 2)
-        new_cells = _cells(nx, ny, 2)
+        anchor_cells = _cells(ax, ay, 1)
+        new_cells = _cells(nx, ny, 1)
         if not anchor_cells.isdisjoint(new_cells):
             problems.append(f"{label} footprints overlap")
         if label != "corner" and not _shares_edge(anchor_cells, new_cells):
@@ -324,14 +326,15 @@ def test_place_edge_adjacent_footprints_succeed(client, family, test_db):
 def test_place_true_area_overlap_is_blocked(client, family, test_db):
     """TC-API-BUILD-ADJACENT-03 Area overlap stays HTTP 400 with the occupied error.
 
-    健身室 at (0,0) covers (0,0), (1,0), (0,1), (1,1). A new 2×2 at (1,0),
-    (0,1), or (1,1) overlaps that area. The body is exactly
+    健身室 at (0,0) covers only (0,0). A new 1×1 on that same cell overlaps.
+    Neighbor cells (1,0), (0,1), and (1,1) stay legal and are not this case.
+    The body is exactly
     {"error": "該位置已被建築物佔用"}. Gold, materials, and rows stay put.
     """
     kid_id = family.kid_a.id
     login_kid(client, family)
     problems = []
-    targets = ((1, 0), (0, 1), (1, 1))
+    targets = ((0, 0),)
     for cell_x, cell_y in targets:
         _clear_buildings(test_db, kid_id)
         _rich(test_db, kid_id)
@@ -380,15 +383,15 @@ def test_move_allows_shared_edge_and_blocks_overlap(client, family, test_db):
         test_db, kid_id, def_id(test_db, "hospital"), level=2, stored=0, cell_x=4, cell_y=4
     )
     before = _resources(test_db, kid_id)
-    moved = _move(client, kid_id, hospital, 2, 0)
+    moved = _move(client, kid_id, hospital, 1, 0)
     moved_body = moved.get_json(silent=True)
-    if moved.status_code != 200 or moved_body != {"ok": True, "cell_x": 2, "cell_y": 0}:
-        problems.append(f"move to (2,0) {moved.status_code} {moved_body!r}")
+    if moved.status_code != 200 or moved_body != {"ok": True, "cell_x": 1, "cell_y": 0}:
+        problems.append(f"move to (1,0) {moved.status_code} {moved_body!r}")
     rows = {row["id"]: row for row in _rows(test_db, kid_id)}
     hospital_row = rows.get(hospital)
     if not hospital_row or hospital_row["stored"] != 0 or hospital_row["level"] != 2:
         problems.append(f"hospital after edge move {hospital_row}")
-    if hospital_row and (hospital_row["cell_x"], hospital_row["cell_y"]) != (2, 0):
+    if hospital_row and (hospital_row["cell_x"], hospital_row["cell_y"]) != (1, 0):
         problems.append(f"hospital cell {hospital_row}")
     if _resources(test_db, kid_id) != before:
         problems.append("edge move charged resources")
@@ -398,10 +401,10 @@ def test_move_allows_shared_edge_and_blocks_overlap(client, family, test_db):
 
     before = _resources(test_db, kid_id)
     before_row = _rows(test_db, kid_id)
-    blocked = _move(client, kid_id, hospital, 1, 0)
+    blocked = _move(client, kid_id, hospital, 0, 0)
     blocked_body = blocked.get_json(silent=True)
     if blocked.status_code != 400 or blocked_body != {"error": OCCUPIED_ERROR}:
-        problems.append(f"move to (1,0) {blocked.status_code} {blocked_body!r}")
+        problems.append(f"move to (0,0) {blocked.status_code} {blocked_body!r}")
     if _rows(test_db, kid_id) != before_row:
         problems.append(f"overlap move changed rows {before_row} -> {_rows(test_db, kid_id)}")
     if _resources(test_db, kid_id) != before:
@@ -452,7 +455,7 @@ def test_unstore_allows_shared_edge_and_blocks_overlap(client, family, test_db):
             cell_y=stored_at[1],
         )
 
-    for cell_x, cell_y in ((2, 0), (0, 2)):
+    for cell_x, cell_y in ((1, 0), (0, 1), (7, 7)):
         hospital = seed((20, 12))
         before = _resources(test_db, kid_id)
         response = _unstore(client, kid_id, hospital, cell_x, cell_y)
@@ -477,7 +480,7 @@ def test_unstore_allows_shared_edge_and_blocks_overlap(client, family, test_db):
     hospital = seed((20, 12))
     before = _resources(test_db, kid_id)
     before_rows = _rows(test_db, kid_id)
-    response = _unstore(client, kid_id, hospital, 1, 0)
+    response = _unstore(client, kid_id, hospital, 0, 0)
     body = response.get_json(silent=True)
     if response.status_code != 400 or body != {"error": OCCUPIED_ERROR}:
         problems.append(f"unstore overlap {response.status_code} {body!r}")
@@ -492,9 +495,9 @@ def test_unstore_allows_shared_edge_and_blocks_overlap(client, family, test_db):
 def test_auto_place_picks_touching_origin_not_a_one_cell_gap(client, family, test_db):
     """TC-API-BUILD-ADJACENT-06 Omitting coordinates picks the touching origin.
 
-    With 健身室 at (0,0), the first free 2×2 origin in row-major order is
-    (2,0), which shares the east edge. (3,0) would leave column x=2 empty.
-    The new row is stored=0 at (2,0) and the catalog price is charged once.
+    With 健身室 at (0,0), the first free 1×1 origin in row-major order is
+    (1,0), which shares the east edge. (2,0) would leave column x=1 empty.
+    The new row is stored=0 at (1,0) and the catalog price is charged once.
     """
     kid_id = family.kid_a.id
     _clear_buildings(test_db, kid_id)
@@ -512,12 +515,12 @@ def test_auto_place_picks_touching_origin_not_a_one_cell_gap(client, family, tes
     problems = []
     if response.status_code != 201:
         problems.append(f"expected 201, got {response.status_code} {_body(response)}")
-    if (body.get("cell_x"), body.get("cell_y")) != (2, 0):
+    if (body.get("cell_x"), body.get("cell_y")) != (1, 0):
         problems.append(
-            f"auto origin {body.get('cell_x'), body.get('cell_y')}, expected (2,0) "
-            "which shares an edge. (3,0) would be a one-cell gap."
+            f"auto origin {body.get('cell_x'), body.get('cell_y')}, expected (1,0) "
+            "which shares an edge. (2,0) would be a one-cell gap."
         )
-    if len(rows) != 1 or rows[0]["stored"] != 0 or (rows[0]["cell_x"], rows[0]["cell_y"]) != (2, 0):
+    if len(rows) != 1 or rows[0]["stored"] != 0 or (rows[0]["cell_x"], rows[0]["cell_y"]) != (1, 0):
         problems.append(f"hospital row {rows}")
     problems.extend(_charge_problems("auto", before, after, gold, materials))
     gym = [row for row in _rows(test_db, kid_id) if row["name"] == "健身室"]

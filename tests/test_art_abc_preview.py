@@ -178,7 +178,7 @@ def test_grid_and_plaza_gate_stay_in_source():
     assert "bg-town-plaza" not in css
     assert "bg-town-plaza" not in html
     assert "--s: 0.85" in css
-    assert '"探險公會": 2' in backend
+    assert '"探險公會": 1' in backend
     assert "今日已在此區域獲勝，請明日再來。" in backend
     assert "<html" in html and "kt-art-abc" not in html.split("<html", 1)[1].split(">", 1)[0]
 

@@ -33,7 +33,7 @@
       "position": "absolute",
       "transform": "none",
       "visibility": "visible",
-      "zIndex": "80"
+      "zIndex": "230"
     },
     {
       "backgroundColor": "rgba(0, 0, 0, 0)",

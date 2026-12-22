@@ -20,6 +20,17 @@
     "競技場": "/kids/assets/art-locked-2026-12-06/derived/building-arena-cutout.png",
     "天文台": "/kids/assets/art-locked-2026-12-06/derived/building-observatory-cutout.png"
   };
+  var PAINT = "/kids/assets/art-town-map/";
+  var COBBLE_SRC = PAINT + "painted-cobble.png";
+  var STONE_SLAB = PAINT + "stone-diamond.png";
+  var cobbleImage = null;
+  var cobbleReady = false;
+  var PLANT_SRC = [
+    PAINT + "tree-cut3.png",
+    PAINT + "bush-lobe-28.png",
+    PAINT + "orange-flower-9.png",
+    PAINT + "orange-flower-5.png"
+  ];
   var LOCKED_TOAST = "此格尚未解鎖，暫時不能建造。";
   var MOTION_KEY = "ktTownMotion";
   var MARK_VALID = ASSET + "cell-valid.svg";
@@ -57,7 +68,10 @@
     instantUpgrade: false,
     upgrading: false,
     claiming: false,
-    farmClaimed: false
+    farmClaimed: false,
+    deco: false,
+    decoType: null,
+    decoBusy: false
   };
 
   function $(id) { return document.getElementById(id); }
@@ -441,10 +455,10 @@
     return null;
   }
 
-  /* Catalog square side. A missing footprint stays 2. */
+  /* Catalog square side. A missing footprint stays 1. */
   function footprintOf(def) {
     var n = parseInt(def && def.footprint, 10);
-    if (!isFinite(n) || n < 1) return 2;
+    if (!isFinite(n) || n < 1) return 1;
     return n;
   }
 
@@ -604,6 +618,32 @@
     return document.documentElement.classList.contains("kt-art-abc");
   }
 
+  function tiles() {
+    var town = readTown();
+    if (town.tiles && town.tiles.length) return town.tiles;
+    return (typeof townData !== "undefined" && townData && townData.tiles) || [];
+  }
+
+  function tileAt(c, r) {
+    var list = tiles();
+    for (var i = 0; i < list.length; i += 1) {
+      if ((list[i].cell_x | 0) === c && (list[i].cell_y | 0) === r) return list[i];
+    }
+    return null;
+  }
+
+  function plantSrc(c, r) {
+    return PLANT_SRC[(c * 3 + r * 5) % PLANT_SRC.length];
+  }
+
+  function tileLabel(tile) {
+    if (!tile) return "";
+    if (tile.tile_type === "road") return "道路";
+    if (tile.tile_type === "tree") return "樹木";
+    if (tile.tile_type === "fence") return "圍欄";
+    return "裝飾";
+  }
+
   function lockedPainted(name) {
     return artOn() && !!LOCKED_PAINT[name];
   }
@@ -631,7 +671,7 @@
       var padW = cell.el.offsetWidth || 1;
       var padH = cell.el.offsetHeight || 0;
       var spriteH = padW * img.naturalHeight / img.naturalWidth;
-      var lift = Math.max(0, spriteH - padH) + 4;
+      var lift = Math.max(0, spriteH - padH) + 10;
       cell.cap.style.top = (-lift) + "px";
     }
     if (img.complete && img.naturalWidth) place();
@@ -648,6 +688,10 @@
 
   function clearArtFit(village) {
     village.style.removeProperty("--s");
+    village.style.removeProperty("--board-w");
+    village.style.removeProperty("--board-h");
+    village.style.removeProperty("--origin-x");
+    village.style.removeProperty("--origin-y");
     village.style.left = "";
     village.style.top = "";
     village.style.right = "";
@@ -668,27 +712,37 @@
     }
     var map = village.parentElement;
     if (!map || map.clientWidth < 80 || map.clientHeight < 80) return;
-    var topGap = 8;
-    var bottomGap = 56;
-    var sideGap = 8;
+    var topGap = 4;
+    var bottomGap = 10;
+    var sideGap = 6;
     var availW = map.clientWidth - sideGap * 2;
     var availH = map.clientHeight - topGap - bottomGap;
     if (availW < 80 || availH < 80) return;
-    var s = Math.min((availW - 28) / 1680, (availH - 16) / 1041);
+    /* Keep the 10×10 town large in the wood frame. Scale uses the opening
+       above the buttons; the village itself uses the full map so outer
+       slabs can sit in leftover meadow without shrinking --s. */
+    var fitH = map.clientHeight - 8 - 56;
+    var s = Math.min((availW - 28) / 1680, (fitH - 16) / 1041);
     s = Math.max(0.3, Math.min(0.85, s));
     s = Math.round(s * 1000) / 1000;
     village.style.setProperty("--s", String(s));
-    var boardW = 1680 * s + 24;
-    var boardH = 1041 * s + 12;
-    var left = sideGap + Math.max(0, (availW - boardW) / 2);
-    var top = topGap + Math.max(0, (availH - boardH) / 2);
-    village.style.left = left + "px";
-    village.style.top = top + "px";
+    village.style.setProperty("--board-w", availW + "px");
+    village.style.setProperty("--board-h", availH + "px");
+    village.style.setProperty("--origin-x", (availW / 2) + "px");
+    var ringH = 1041 * s;
+    var originY = Math.max(18 * s, (fitH - ringH) / 2 + 10);
+    village.style.setProperty("--origin-y", originY + "px");
+    village.style.left = sideGap + "px";
+    village.style.top = topGap + "px";
     village.style.right = "auto";
     village.style.bottom = "auto";
-    village.style.width = boardW + "px";
-    village.style.height = boardH + "px";
+    village.style.width = availW + "px";
+    village.style.height = availH + "px";
     village.style.overflow = "hidden";
+    pads.forEach(function (cell) {
+      if (cell.road && !cell.road.hidden) paintRoadStrip(cell);
+    });
+    paintLockedRing();
   }
 
   function setArtAbc(on) {
@@ -761,7 +815,11 @@
         var slab = document.createElement("img");
         slab.className = "slab";
         slab.alt = "";
-        slab.src = ASSET + "ground-tile.svg";
+        slab.src = artOn() ? STONE_SLAB : ASSET + "ground-tile.svg";
+        var stone = document.createElement("canvas");
+        stone.className = "stone-slab";
+        stone.hidden = !artOn();
+        stone.setAttribute("aria-hidden", "true");
         var shade = document.createElement("span");
         shade.className = "shade";
         shade.setAttribute("aria-hidden", "true");
@@ -772,6 +830,7 @@
         btn.setAttribute("aria-disabled", "true");
         btn.setAttribute("aria-label", lockedLabel(c, r));
         pad.appendChild(slab);
+        pad.appendChild(stone);
         pad.appendChild(shade);
         pad.appendChild(lockIcon());
         pad.appendChild(btn);
@@ -895,6 +954,14 @@
         slab.className = "slab";
         slab.alt = "";
         slab.src = ASSET + "ground-plot.svg";
+        var road = document.createElement("canvas");
+        road.className = "road-slab";
+        road.hidden = true;
+        road.setAttribute("aria-hidden", "true");
+        var plant = document.createElement("img");
+        plant.className = "plant-sprite";
+        plant.alt = "";
+        plant.hidden = true;
         var shadow = document.createElement("div");
         shadow.className = "shadow";
         shadow.setAttribute("data-contact-shadow", "");
@@ -923,7 +990,9 @@
         btn.type = "button";
         btn.className = "cell-btn";
         pad.appendChild(slab);
+        pad.appendChild(road);
         pad.appendChild(shadow);
+        pad.appendChild(plant);
         pad.appendChild(mark);
         pad.appendChild(sprite);
         pad.appendChild(ghost);
@@ -933,12 +1002,50 @@
         village.appendChild(pad);
         pads.push({
           c: c, r: r, el: pad, btn: btn, mark: mark, shadow: shadow,
-          sprite: sprite, ghost: ghost, cap: cap, badge: badge
+          sprite: sprite, ghost: ghost, cap: cap, badge: badge,
+          slab: slab, road: road, plant: plant
         });
       }
     }
     buildLockedRing(village);
     buildLegend($("townMap"));
+    buildGarden($("townMap"));
+  }
+
+  function gardenPlant(kind, left, top, width) {
+    var img = document.createElement("img");
+    img.className = "garden-plant garden-" + kind;
+    img.alt = "";
+    img.src = kind === "tree" ? PLANT_SRC[0]
+      : kind === "bush" ? PLANT_SRC[1]
+      : kind === "flower-a" ? PLANT_SRC[2]
+      : PLANT_SRC[3];
+    img.style.left = left;
+    img.style.top = top;
+    img.style.width = width;
+    return img;
+  }
+
+  function buildGarden(map) {
+    if (!map || map.querySelector("#townGarden")) return;
+    var garden = document.createElement("div");
+    garden.id = "townGarden";
+    garden.setAttribute("aria-hidden", "true");
+    garden.appendChild(gardenPlant("tree", "1%", "5%", "11%"));
+    garden.appendChild(gardenPlant("tree", "88%", "4%", "11%"));
+    garden.appendChild(gardenPlant("tree", "0%", "60%", "10%"));
+    garden.appendChild(gardenPlant("tree", "89%", "58%", "10%"));
+    garden.appendChild(gardenPlant("bush", "8%", "18%", "6%"));
+    garden.appendChild(gardenPlant("bush", "86%", "16%", "6%"));
+    garden.appendChild(gardenPlant("bush", "6%", "74%", "6.5%"));
+    garden.appendChild(gardenPlant("bush", "87%", "72%", "6.5%"));
+    garden.appendChild(gardenPlant("flower-a", "10%", "78%", "3.2%"));
+    garden.appendChild(gardenPlant("flower-b", "14%", "74%", "2.8%"));
+    garden.appendChild(gardenPlant("flower-a", "84%", "76%", "3.2%"));
+    garden.appendChild(gardenPlant("flower-b", "80%", "80%", "2.8%"));
+    garden.appendChild(gardenPlant("flower-a", "4%", "28%", "2.6%"));
+    garden.appendChild(gardenPlant("flower-b", "94%", "26%", "2.6%"));
+    map.appendChild(garden);
   }
 
   function localPoint(el, clientX, clientY) {
@@ -990,8 +1097,370 @@
     return null;
   }
 
+  function roadAt(c, r) {
+    var tile = tileAt(c, r);
+    return !!(tile && tile.tile_type === "road");
+  }
+
+  function ensureCobble() {
+    if (cobbleImage) return;
+    cobbleImage = new Image();
+    cobbleImage.onload = function () {
+      cobbleReady = true;
+      pads.forEach(function (cell) {
+        if (cell.road && !cell.road.hidden) paintRoadStrip(cell);
+      });
+    };
+    cobbleImage.src = COBBLE_SRC;
+  }
+
+  function prepCanvas(canvas, cssW, cssH) {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var pxW = Math.max(1, Math.round(cssW * dpr));
+    var pxH = Math.max(1, Math.round(cssH * dpr));
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
+    canvas.style.width = cssW + "px";
+    canvas.style.height = cssH + "px";
+    var ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, cssW, cssH);
+    return ctx;
+  }
+
+  function cobbleTone(c, r, i) {
+    var n = (c * 13 + r * 29 + i * 7) % 5;
+    var tones = ["#f0dcb4", "#e6d0a6", "#f4e4c0", "#dcc49a", "#ead4aa"];
+    return tones[n];
+  }
+
+  function stampCobble(ctx, x, y, rx, ry, rot, fill) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(0, -ry);
+    ctx.lineTo(rx, -ry * 0.12);
+    ctx.lineTo(rx * 0.12, ry);
+    ctx.lineTo(-rx, ry * 0.1);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function stampCobbleArm(ctx, x0, y0, x1, y1, s, c, r) {
+    var dx = x1 - x0;
+    var dy = y1 - y0;
+    var len = Math.sqrt(dx * dx + dy * dy) || 1;
+    var ux = dx / len;
+    var uy = dy / len;
+    var px = -uy;
+    var py = ux;
+    var step = Math.max(3.6, 6.2 * s);
+    var count = Math.max(1, Math.round(len / step));
+    var rot = Math.atan2(uy, ux);
+    var rx = Math.max(2.8, 4.8 * s);
+    var ry = Math.max(1.9, 3.1 * s);
+    for (var i = 0; i <= count; i += 1) {
+      var t = i / count;
+      var x = x0 + dx * t;
+      var y = y0 + dy * t;
+      for (var row = -2; row <= 2; row += 1) {
+        var stagger = (i % 2) * 1.4 * s;
+        var ox = px * (row * 3.6 * s) + ux * stagger;
+        var oy = py * (row * 3.6 * s) + uy * stagger;
+        stampCobble(
+          ctx,
+          x + ox,
+          y + oy,
+          rx,
+          ry,
+          rot,
+          cobbleTone(c, r, i + row + 3)
+        );
+      }
+    }
+  }
+
+  function roadDirs(cell, s) {
+    var dirs = [];
+    if (roadAt(cell.c, cell.r - 1)) dirs.push([84 * s, -50 * s]);
+    if (roadAt(cell.c + 1, cell.r)) dirs.push([84 * s, 50 * s]);
+    if (roadAt(cell.c, cell.r + 1)) dirs.push([-84 * s, 50 * s]);
+    if (roadAt(cell.c - 1, cell.r)) dirs.push([-84 * s, -50 * s]);
+    if (!dirs.length) {
+      dirs.push([30 * s, 18 * s]);
+      dirs.push([-30 * s, -18 * s]);
+    }
+    return dirs;
+  }
+
+  function strokeRoadArms(ctx, cx, cy, dirs) {
+    ctx.beginPath();
+    for (var i = 0; i < dirs.length; i += 1) {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + dirs[i][0] * 1.04, cy + dirs[i][1] * 1.04);
+    }
+  }
+
+  function drawCobbleFill(ctx, cssW, cssH, originX, originY, s) {
+    var tw = Math.max(148, 300 * s);
+    var th = tw * (cobbleImage.height / Math.max(1, cobbleImage.width));
+    var startX = -((((originX % tw) + tw) % tw));
+    var startY = -((((originY % th) + th) % th));
+    for (var y = startY; y < cssH + th; y += th) {
+      for (var x = startX; x < cssW + tw; x += tw) {
+        ctx.drawImage(cobbleImage, x, y, tw, th);
+      }
+    }
+  }
+
+  /* Narrow light cobble strip through the cell centre. Adjacent road cells
+     meet at the shared edge, and the strip fades into the grass. */
+  function paintRoadStrip(cell) {
+    ensureCobble();
+    var canvas = cell.road;
+    var pad = cell.el;
+    var s = (pad.offsetWidth || 160) / 160;
+    var cssW = 188 * s;
+    var cssH = 128 * s;
+    canvas.style.left = (-14 * s) + "px";
+    canvas.style.top = (57 * s) + "px";
+    var ctx = prepCanvas(canvas, cssW, cssH);
+    var cx = 94 * s;
+    var cy = 64 * s;
+    var dirs = roadDirs(cell, s);
+    var width = Math.max(16, 34 * s);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (cobbleReady) {
+      var originX = pad.offsetLeft + (parseFloat(canvas.style.left) || 0);
+      var originY = pad.offsetTop + (parseFloat(canvas.style.top) || 0);
+      drawCobbleFill(ctx, cssW, cssH, originX, originY, s);
+      ctx.fillStyle = "rgba(255, 228, 186, 0.16)";
+      ctx.fillRect(0, 0, cssW, cssH);
+    } else {
+      ctx.strokeStyle = "#e4d0aa";
+      ctx.lineWidth = width;
+      strokeRoadArms(ctx, cx, cy, dirs);
+      ctx.stroke();
+      for (var d = 0; d < dirs.length; d += 1) {
+        stampCobbleArm(ctx, cx, cy, cx + dirs[d][0] * 1.02, cy + dirs[d][1] * 1.02, s, cell.c, cell.r);
+      }
+    }
+    var mask = document.createElement("canvas");
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    mask.width = Math.max(1, Math.round(cssW * dpr));
+    mask.height = Math.max(1, Math.round(cssH * dpr));
+    var maskCtx = mask.getContext("2d");
+    maskCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    maskCtx.lineCap = "round";
+    maskCtx.lineJoin = "round";
+    maskCtx.strokeStyle = "#fff";
+    maskCtx.lineWidth = width;
+    maskCtx.shadowColor = "rgba(255, 255, 255, 0.9)";
+    maskCtx.shadowBlur = Math.max(1.6, 3.2 * s);
+    strokeRoadArms(maskCtx, cx, cy, dirs);
+    maskCtx.stroke();
+    maskCtx.shadowBlur = 0;
+    maskCtx.stroke();
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(mask, 0, 0, cssW, cssH);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  var stoneImage = null;
+  var stoneReady = false;
+
+  function ensureStone() {
+    if (stoneImage) return;
+    stoneImage = new Image();
+    stoneImage.onload = function () {
+      stoneReady = true;
+      paintLockedRing();
+    };
+    stoneImage.src = PAINT + "painted-stone.png";
+  }
+
+  function slabPath(ctx, cx, cy, hw, hh) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - hh);
+    ctx.lineTo(cx + hw, cy);
+    ctx.lineTo(cx, cy + hh);
+    ctx.lineTo(cx - hw, cy);
+    ctx.closePath();
+  }
+
+  function shadeFace(hex, c, r) {
+    var n = ((c * 17 + r * 11) % 5) - 2;
+    var v = parseInt(hex.slice(1), 16);
+    var rgb = [(v >> 16) + n * 3, ((v >> 8) & 255) + n * 2, (v & 255) + n];
+    return "rgb(" + rgb.map(function (ch) {
+      return Math.max(0, Math.min(255, ch));
+    }).join(",") + ")";
+  }
+
+  function drawStoneSlab(ctx, cx, cy, s, face, lip, c, r, outward) {
+    var hw = 78 * s;
+    var hh = 46 * s;
+    var drop = Math.max(6.5, 17 * s);
+    if (outward) {
+      slabPath(ctx, cx + outward[0] * s, cy + outward[1] * s, hw + 1.5 * s, hh + 1.2 * s);
+      ctx.fillStyle = lip;
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - hw, cy);
+    ctx.lineTo(cx, cy + hh);
+    ctx.lineTo(cx + hw, cy);
+    ctx.lineTo(cx + hw, cy + drop);
+    ctx.lineTo(cx, cy + hh + drop);
+    ctx.lineTo(cx - hw, cy + drop);
+    ctx.closePath();
+    ctx.fillStyle = lip;
+    ctx.fill();
+    var faceFill = shadeFace(face, c, r);
+    var grad = ctx.createLinearGradient(cx - hw * 0.35, cy - hh, cx + hw * 0.2, cy + hh * 0.85);
+    grad.addColorStop(0, "#f8e6c4");
+    grad.addColorStop(0.38, faceFill);
+    grad.addColorStop(1, shadeFace(face, c + 1, r + 1));
+    slabPath(ctx, cx, cy, hw, hh);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    if (stoneReady) {
+      ctx.save();
+      slabPath(ctx, cx, cy, hw, hh);
+      ctx.clip();
+      ctx.globalAlpha = 0.22;
+      ctx.drawImage(stoneImage, cx - hw, cy - hh, hw * 2, hh * 2);
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx - hw + 2.2 * s, cy - 0.4 * s);
+    ctx.lineTo(cx, cy - hh + 2.2 * s);
+    ctx.lineTo(cx + hw - 2.2 * s, cy - 0.4 * s);
+    ctx.strokeStyle = "rgba(255, 248, 226, 0.92)";
+    ctx.lineWidth = Math.max(1.6, 3.1 * s);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - hw + 2 * s, cy + 1.1 * s);
+    ctx.lineTo(cx, cy + hh - 2.2 * s);
+    ctx.lineTo(cx + hw - 2 * s, cy + 1.1 * s);
+    ctx.strokeStyle = "rgba(132, 92, 54, 0.42)";
+    ctx.lineWidth = Math.max(1.2, 2.2 * s);
+    ctx.stroke();
+    slabPath(ctx, cx, cy, hw, hh);
+    ctx.strokeStyle = "rgba(146, 108, 68, 0.55)";
+    ctx.lineWidth = Math.max(1, 1.4 * s);
+    ctx.stroke();
+  }
+
+  function outwardSlabs(c, r) {
+    var out = [];
+    var west = c < 0;
+    var east = c >= COLS;
+    var north = r < 0;
+    var south = r >= ROWS;
+    if (west) out.push([-84, -50]);
+    if (east) out.push([84, 50]);
+    if (north) out.push([84, -50]);
+    if (south) out.push([-84, 50]);
+    if ((west || east) && (north || south) && out.length === 2) {
+      out.push([out[0][0] + out[1][0], out[0][1] + out[1][1]]);
+    }
+    return out;
+  }
+
+  function paintStoneCell(pad) {
+    var canvas = pad.querySelector(".stone-slab");
+    if (!canvas) return;
+    var s = (pad.offsetWidth || 160) / 160;
+    var c = Number(pad.getAttribute("data-col"));
+    var r = Number(pad.getAttribute("data-row"));
+    var extras = outwardSlabs(c, r);
+    var minX = -96;
+    var maxX = 96;
+    var minY = -66;
+    var maxY = 82;
+    extras.forEach(function (off) {
+      minX = Math.min(minX, off[0] - 96);
+      maxX = Math.max(maxX, off[0] + 96);
+      minY = Math.min(minY, off[1] - 66);
+      maxY = Math.max(maxY, off[1] + 82);
+    });
+    var cssW = (maxX - minX) * s;
+    var cssH = (maxY - minY) * s;
+    var centerX = (pad.offsetWidth || 160 * s) / 2;
+    var centerY = 121 * s;
+    canvas.style.left = (centerX + minX * s) + "px";
+    canvas.style.top = (centerY + minY * s) + "px";
+    var ctx = prepCanvas(canvas, cssW, cssH);
+    var originX = -minX * s;
+    var originY = -minY * s;
+    extras.forEach(function (off) {
+      var outward = [off[0] > 0 ? 7 : off[0] < 0 ? -7 : 0, off[1] > 0 ? 5 : off[1] < 0 ? -4 : 0];
+      drawStoneSlab(ctx, originX + off[0] * s, originY + off[1] * s, s, "#efd2a4", "#8f643c", c + off[0], r + off[1], outward);
+    });
+    var innerOut = extras[0] || [0, 50];
+    drawStoneSlab(
+      ctx,
+      originX,
+      originY,
+      s,
+      "#d0a878",
+      "#7a5432",
+      c,
+      r,
+      [innerOut[0] > 0 ? 4 : innerOut[0] < 0 ? -4 : 0, innerOut[1] > 0 ? 3 : innerOut[1] < 0 ? -2 : 3]
+    );
+  }
+
+  function paintLockedRing() {
+    var on = artOn();
+    ensureStone();
+    var padsLocked = document.querySelectorAll('#townMap .pad[data-zone="locked"]');
+    for (var i = 0; i < padsLocked.length; i += 1) {
+      var pad = padsLocked[i];
+      var img = pad.querySelector(".slab");
+      var canvas = pad.querySelector(".stone-slab");
+      if (!canvas) {
+        canvas = document.createElement("canvas");
+        canvas.className = "stone-slab";
+        canvas.setAttribute("aria-hidden", "true");
+        pad.insertBefore(canvas, pad.querySelector(".shade"));
+      }
+      if (img) {
+        img.hidden = on;
+        if (!on) img.src = ASSET + "ground-tile.svg";
+      }
+      if (canvas) {
+        canvas.hidden = !on;
+        if (on) paintStoneCell(pad);
+      }
+    }
+  }
+
+  function paintGround() {
+    var map = $("townMap");
+    var on = artOn();
+    if (map) map.classList.toggle("is-painted", on);
+    var garden = $("townGarden");
+    if (garden) garden.hidden = !on;
+    var legendPlot = document.querySelector("#townLegend .key li .swatch img");
+    if (legendPlot) legendPlot.src = on ? PAINT + "painted-meadow.png" : ASSET + "ground-plot.svg";
+    paintLockedRing();
+    var legendLocked = document.querySelector("#townLegend .swatch-locked img");
+    if (legendLocked) legendLocked.src = on ? STONE_SLAB : ASSET + "ground-tile.svg";
+  }
+
   function renderCell(cell) {
     var occ = occAt(cell.c, cell.r);
+    var tile = tileAt(cell.c, cell.r);
     var picked = sameCell(state.pad, cell);
     var ghostDef = state.defId != null ? defById(state.defId) : null;
     var showGhost = state.scene === 3 && picked && !!ghostDef && !state.sheet;
@@ -1003,7 +1472,27 @@
     if (state.scene === 3 && !state.sheet && occ) kind = "illegal";
     else if (state.scene === 3 && !state.sheet && picked) kind = "preview";
     else if (state.scene === 3 && !state.sheet && !occ) kind = "valid";
-    cell.el.className = "pad is-buildable is-" + kind + (hot ? " is-empty-hot" : "");
+    cell.el.className = "pad is-buildable is-" + kind + (hot ? " is-empty-hot" : "")
+      + (tile ? " is-tile is-" + tile.tile_type : "");
+    if (cell.slab) {
+      cell.slab.hidden = artOn();
+      if (!artOn() && cell.slab.getAttribute("src") !== ASSET + "ground-plot.svg") {
+        cell.slab.src = ASSET + "ground-plot.svg";
+      }
+    }
+    if (cell.road) {
+      var showRoad = !!(tile && tile.tile_type === "road");
+      cell.road.hidden = !showRoad;
+      if (showRoad) paintRoadStrip(cell);
+    }
+    if (cell.plant) {
+      var showPlant = !!(tile && tile.tile_type === "tree");
+      cell.plant.hidden = !showPlant;
+      if (showPlant) {
+        var src = plantSrc(cell.c, cell.r);
+        if (cell.plant.getAttribute("src") !== src) cell.plant.src = src;
+      }
+    }
 
     if (showGhost) {
       cell.ghost.hidden = false;
@@ -1051,6 +1540,7 @@
     if (occ && state.scene === 1) label += "，" + occ.name;
     else if (occ && state.scene === 3 && !state.sheet) label += "，" + occ.name + "，已有建築物，不能放置";
     else if (occ) label += "，" + occ.name + "，已興建";
+    else if (tile) label += "，" + tileLabel(tile);
     else if (state.scene === 1) label += "，空地";
     else if (state.scene === 2) label += picked ? "，已選此格" : "，空地，點選即可選擇";
     else if (kind === "preview") label += "，擺放預覽";
@@ -1099,7 +1589,10 @@
 
   function renderBars() {
     var sheetOn = state.sheet;
-    show($("btnBuild"), state.scene === 1 && !sheetOn && !state.placeBeat);
+    show($("btnBuild"), state.scene === 1 && !sheetOn && !state.placeBeat && !state.deco);
+    show($("btnDeco"), state.scene === 1 && !sheetOn && !state.placeBeat && !state.deco);
+    show($("ctaRow"), state.scene === 1 && !sheetOn && !state.placeBeat && !state.deco);
+    show($("decoBar"), state.deco && !sheetOn);
     show($("listLauncher"), state.scene === 2 && !state.listOpen && !sheetOn);
     show($("palette"), state.scene === 2 && state.listOpen && !sheetOn);
     show($("readyBar"), state.scene === 2 && !sheetOn);
@@ -1131,9 +1624,19 @@
       else if (def && !placedDef(def.id) && !state.pad) status.textContent = "請點選金色空地，興建「" + def.name + "」。";
       else status.textContent = "請點選金色空地，或打開清單選擇要興建的建築物。";
     }
+    var decoStatus = $("decoStatus");
+    if (decoStatus && state.deco) {
+      if (state.decoType === "road") decoStatus.textContent = "請點選空地鋪設道路。金幣 10。再點一次已放置的裝飾即可移除，移除不退還金幣。";
+      else if (state.decoType === "tree") decoStatus.textContent = "請點選空地種植樹木。金幣 5。再點一次已放置的裝飾即可移除，移除不退還金幣。";
+      else decoStatus.textContent = "請選擇道路或樹木，然後點選空地。再點一次已放置的裝飾即可移除，移除不退還金幣。";
+    }
+    var roadBtn = $("btnDecoRoad");
+    var treeBtn = $("btnDecoTree");
+    if (roadBtn) roadBtn.setAttribute("aria-pressed", state.decoType === "road" ? "true" : "false");
+    if (treeBtn) treeBtn.setAttribute("aria-pressed", state.decoType === "tree" ? "true" : "false");
     var map = $("townMap");
     if (map) {
-      map.className = "map is-scene-" + state.scene + (state.listOpen && state.scene === 2 ? " is-list-open" : "") + (sheetOn ? " is-sheet" : "");
+      map.className = "map is-scene-" + state.scene + (state.listOpen && state.scene === 2 ? " is-list-open" : "") + (sheetOn ? " is-sheet" : "") + (state.deco ? " is-deco" : "") + (artOn() ? " is-painted" : "");
       var sceneLabel = "場景 " + state.scene;
       if (sheetOn) sceneLabel = "場景 4 · 升級";
       else if (state.scene === 1) sceneLabel = "場景 1 · 查看地圖";
@@ -1861,6 +2364,7 @@
   function render() {
     if (!built) buildGrid();
     centerLiveVillage();
+    paintGround();
     pads.forEach(renderCell);
     renderPalette();
     renderBars();
@@ -1892,12 +2396,18 @@
 
   function onCell(c, r) {
     var occ = occAt(c, r);
+    var tile = tileAt(c, r);
     if (state.sheet) {
       if (occ) openSheet(occ.def_id);
       return;
     }
+    if (state.deco) {
+      onDecoCell(c, r, occ, tile);
+      return;
+    }
     if (state.scene === 1) {
       if (occ) openSheet(occ.def_id);
+      else if (tile && typeof showToast === "function") showToast("這裏已有" + tileLabel(tile) + "。請按「裝飾小鎮」後再點選即可移除。");
       else if (typeof showToast === "function") showToast("想在這裏興建？請先按「我要起屋」。");
       return;
     }
@@ -1908,6 +2418,10 @@
          select so an occluded back cell keeps its hit target. */
       if (!placing && coveredAt(c, r)) {
         if (typeof showToast === "function") showToast("這個位置已經有建築物。", "info");
+        return;
+      }
+      if (!placing && tileAt(c, r)) {
+        if (typeof showToast === "function") showToast("這個位置已經有裝飾。", "info");
         return;
       }
       if (!placing && !originFits(c, r, minCatalogFootprint())) {
@@ -2193,6 +2707,62 @@
     renderSheet();
   }
 
+  function toast(text, kind) {
+    if (typeof showToast === "function") showToast(text, kind);
+  }
+
+  async function onDecoCell(c, r, occ, tile) {
+    if (state.decoBusy) return;
+    if (occ || coveredAt(c, r)) {
+      toast("此格已有建築物，不能放置裝飾。", "info");
+      return;
+    }
+    if (!tile && !state.decoType) {
+      toast("請先選擇道路或樹木。", "info");
+      return;
+    }
+    var kidId = readTown().kidId;
+    if (!kidId) return;
+    state.decoBusy = true;
+    try {
+      var res = await fetch("/api/kids/" + kidId + "/tiles", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cell_x: c,
+          cell_y: r,
+          tile_type: tile ? tile.tile_type : state.decoType
+        })
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        toast(data.error || "放置失敗", "error");
+        return;
+      }
+      if (data.action === "removed") toast("已移除裝飾。");
+      else if ((tile ? tile.tile_type : state.decoType) === "tree") toast("已種植樹木。");
+      else toast("已鋪設道路。");
+      if (typeof loadTown === "function") await loadTown();
+      else render();
+    } catch (err) {
+      toast("放置失敗", "error");
+    } finally {
+      state.decoBusy = false;
+    }
+  }
+
+  function enterDeco() {
+    state.deco = true;
+    state.decoType = null;
+    state.scene = 1;
+    state.sheet = false;
+    state.listOpen = false;
+    state.pad = null;
+    state.defId = null;
+    render();
+  }
+
   function returnToMap() {
     state.scene = 1;
     state.sheet = false;
@@ -2202,6 +2772,8 @@
     state.unstoreId = null;
     state.confirming = false;
     state.instantUpgrade = false;
+    state.deco = false;
+    state.decoType = null;
     var bar = document.getElementById("placementBar");
     if (bar) bar.classList.remove("active");
     render();
@@ -2262,6 +2834,22 @@
       state.scene = 2;
       state.sheet = false;
       state.listOpen = false;
+      state.deco = false;
+      state.decoType = null;
+      render();
+    });
+    var decoBtn = $("btnDeco");
+    if (decoBtn) decoBtn.addEventListener("click", enterDeco);
+    var decoBack = $("btnDecoBack");
+    if (decoBack) decoBack.addEventListener("click", returnToMap);
+    var decoRoad = $("btnDecoRoad");
+    if (decoRoad) decoRoad.addEventListener("click", function () {
+      state.decoType = "road";
+      render();
+    });
+    var decoTree = $("btnDecoTree");
+    if (decoTree) decoTree.addEventListener("click", function () {
+      state.decoType = "tree";
       render();
     });
     $("listLauncher").addEventListener("click", function () {

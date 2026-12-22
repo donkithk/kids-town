@@ -297,10 +297,9 @@ def test_scene2_allows_edge_adjacent_origin_and_blocks_overlap_cell(
 ):
     """TC-FE-BUILD-ADJACENT-02 Scene 2 gold includes the touching origin.
 
-    健身室 is already at (0,0). (2,0) is a legal 2×2 origin and must be gold.
-    (1,0) overlaps that footprint and must not be gold. Clicking (1,0) before
-    a building is chosen toasts 「這個位置已經有建築物。」 After 醫院 is chosen,
-    the same cell toasts 「這個位置放不下這座建築物。」 Confirming (2,0) places
+    健身室 is already at (0,0). (1,0) is the neighboring 1×1 cell and must be gold.
+    (0,0) is occupied and must not be gold. Clicking (0,0) before
+    a building is chosen toasts 「這個位置已經有建築物。」 Confirming (1,0) places
     醫院, HTTP 201, toast 「起好「醫院」。」
     """
     ids = json.load(open(adjacent_db + ".ids.json", encoding="utf-8"))
@@ -312,7 +311,7 @@ def test_scene2_allows_edge_adjacent_origin_and_blocks_overlap_cell(
     page.locator("#btnBuild").click()
     page.locator("#readyBar").wait_for(state="visible", timeout=8000)
     gold_before = set(_gold_cells(page))
-    _click_cell(page, 1, 0)
+    _click_cell(page, 0, 0)
     covered_toast = _toast(page)
     page.locator("#listLauncher").click()
     page.locator("#palette").wait_for(state="visible", timeout=8000)
@@ -321,15 +320,12 @@ def test_scene2_allows_edge_adjacent_origin_and_blocks_overlap_cell(
     hospital.first.click()
     gold_after = set(_gold_cells(page))
     _click_cell(page, 1, 0)
-    unfit_toast = _toast(page)
-    _click_cell(page, 2, 0)
     page.locator("#btnToScene3").click()
     page.locator("#uxPlaceBar").wait_for(state="visible", timeout=8000)
     scene3 = _cell_probe(page)
     _click_cell(page, 0, 0)
     scene3_occupied = _toast(page)
     _click_cell(page, 1, 0)
-    scene3_unfit = _toast(page)
     with page.expect_response(
         lambda resp: (
             resp.request.method == "POST"
@@ -370,23 +366,21 @@ def test_scene2_allows_edge_adjacent_origin_and_blocks_overlap_cell(
     ).fetchone()
     db.close()
     problems = []
-    if (2, 0) not in gold_before:
-        problems.append(f"(2,0) was not gold before a building was chosen. gold={sorted(gold_before)}")
-    if (1, 0) in gold_before or (0, 0) in gold_before:
-        problems.append(f"overlap or origin cell was gold before choose: {sorted(gold_before)}")
-    if (2, 0) not in gold_after:
-        problems.append(f"(2,0) was not gold after 醫院 was chosen. gold={sorted(gold_after)}")
-    if (1, 0) in gold_after:
-        problems.append(f"(1,0) stayed gold after 醫院 was chosen: {sorted(gold_after)}")
+    if (1, 0) not in gold_before:
+        problems.append(f"(1,0) was not gold before a building was chosen. gold={sorted(gold_before)}")
+    if (0, 0) in gold_before:
+        problems.append(f"origin cell was gold before choose: {sorted(gold_before)}")
+    if (1, 0) not in gold_after:
+        problems.append(f"(1,0) was not gold after 醫院 was chosen. gold={sorted(gold_after)}")
+    if (7, 0) not in gold_after or (0, 7) not in gold_after:
+        problems.append(f"edge origin missing after 醫院 was chosen: {sorted(gold_after)}")
     problems.extend(_info_problems(covered_toast, OCCUPIED_TOAST))
-    problems.extend(_info_problems(unfit_toast, UNFIT_TOAST))
     problems.extend(_info_problems(scene3_occupied, SCENE3_OCCUPIED_TOAST))
-    problems.extend(_info_problems(scene3_unfit, UNFIT_TOAST))
     if posted.value.status != 201:
         problems.append(f"place HTTP {posted.value.status} {posted.value.text()[:240]}")
     else:
         payload = posted.value.json()
-        if (payload.get("cell_x"), payload.get("cell_y")) != (2, 0):
+        if (payload.get("cell_x"), payload.get("cell_y")) != (1, 0):
             problems.append(f"place body cell {payload.get('cell_x'), payload.get('cell_y')}")
     if (placed_toast.get("text") or "") != PLACED_TOAST:
         problems.append(f"success toast {placed_toast.get('text')!r}, expected {PLACED_TOAST!r}")
@@ -397,7 +391,7 @@ def test_scene2_allows_edge_adjacent_origin_and_blocks_overlap_cell(
     found = [dict(row) for row in rows]
     hospital_row = next((row for row in found if row["name"] == "醫院"), None)
     gym_row = next((row for row in found if row["name"] == "健身室"), None)
-    if not hospital_row or (hospital_row["cell_x"], hospital_row["cell_y"], hospital_row["stored"], hospital_row["level"]) != (2, 0, 0, 1):
+    if not hospital_row or (hospital_row["cell_x"], hospital_row["cell_y"], hospital_row["stored"], hospital_row["level"]) != (1, 0, 0, 1):
         problems.append(f"醫院 row {hospital_row}")
     if not gym_row or (gym_row["cell_x"], gym_row["cell_y"], gym_row["stored"]) != (0, 0, 0):
         problems.append(f"健身室 row {gym_row}")

@@ -707,7 +707,7 @@ body{
 #placementBar.active ~ #townCanvasWrapper .empty-plot{opacity:0.8}/* 1×1 empty cell for roads/deco */
 .empty-cell{opacity:0;background:rgba(255,255,255,0.05);z-index:5}
 .empty-cell:hover{opacity:1 !important;background:rgba(148,163,184,0.15);border-radius:2px}
-/* Valid 2×2 building placement zone */
+/* Valid 1×1 building placement zone */
 .valid-plot{opacity:0.5;background:rgba(34,197,94,0.25);border:2px dashed rgba(34,197,94,0.6);border-radius:4px;transition:0.15s}
 .valid-plot:hover{opacity:1;background:rgba(34,197,94,0.35);border-color:#22c55e}
 .valid-plot.selected{opacity:1;background:rgba(34,197,94,0.45);border-color:#16a34a;border-style:solid}
@@ -1666,7 +1666,7 @@ body.kt-pane-shop .kt-backpack-block{display:none}
 }
 
 </style>
-<link rel="stylesheet" href="/kids/town-four-scene.css?v=stage3">
+<link rel="stylesheet" href="/kids/town-four-scene.css?v=paint2">
 <style>
 /* Upgrade panel. After the stylesheet so a cached town-four-scene.css cannot
    leave the sheet pale or the confirm box as default buttons outside the stage. */
@@ -2199,7 +2199,16 @@ body.kt-pane-shop .kt-backpack-block{display:none}
   </div>
   <section class="map is-scene-1" id="townMap" aria-label="場景 1 · 查看地圖">
     <div class="village is-iso" id="village"></div>
-    <button class="cta" id="btnBuild" type="button">我要起屋</button>
+    <div class="cta-row" id="ctaRow">
+      <button class="cta" id="btnBuild" type="button">我要起屋</button>
+      <button class="cta cta-deco" id="btnDeco" type="button">裝飾小鎮</button>
+    </div>
+    <div class="place-bar" id="decoBar" hidden>
+      <button id="btnDecoBack" type="button">返回地圖</button>
+      <p id="decoStatus">請選擇道路或樹木，然後點選空地。再點一次已放置的裝飾即可移除，移除不退還金幣。</p>
+      <button id="btnDecoRoad" type="button" aria-pressed="false">鋪設道路　金幣 10</button>
+      <button id="btnDecoTree" type="button" aria-pressed="false">種植樹木　金幣 5</button>
+    </div>
     <div class="tools">
       <button class="tool-btn" id="btnMotion" type="button" aria-pressed="true">動畫 開</button>
     </div>
@@ -2696,6 +2705,7 @@ function ktReadTown() {
     points: (townData && townData.kid && townData.kid.points) || 0,
     defs: buildingDefs || [],
     kidId: currentKidId,
+    tiles: (townData && townData.tiles) || [],
     farmClaimedToday: !!(townData && townData.farm_claimed_today)
   };
 }
@@ -2706,7 +2716,7 @@ let townData = {buildings:[], inventory:[], explored:[], expedition:null};
 let buildingDefs = [];
 let placementDefId = null; // building def being placed
 let warehouseRows = [];
-let selectedPlaceX = -1, selectedPlaceY = -1; // selected 2×2 position for building
+let selectedPlaceX = -1, selectedPlaceY = -1; // selected 1×1 position for building
 let isRoadMode = false;
 let expInterval = null;
 
@@ -3256,20 +3266,14 @@ function renderTownBuildings() {
   const occupied = Array.from({length: ROWS}, () => Array(COLS).fill(false));
   const cellContent = Array.from({length: ROWS}, () => Array(COLS).fill(null));
   
-  // Mark each placed building's real 2×2 from cell_x/cell_y so green plots miss it.
+  // Mark each placed building's own cell so green plots miss it.
   buildings.forEach(b => {
     if (b.cell_x == null || b.cell_y == null) return;
     const cx = b.cell_x;
     const cy = b.cell_y;
-    for (let dy = 0; dy < 2; dy++) {
-      for (let dx = 0; dx < 2; dx++) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (y >= 0 && y < ROWS && x >= 0 && x < COLS) {
-          occupied[y][x] = true;
-          cellContent[y][x] = 'building';
-        }
-      }
+    if (cy >= 0 && cy < ROWS && cx >= 0 && cx < COLS) {
+      occupied[cy][cx] = true;
+      cellContent[cy][cx] = 'building';
     }
   });
   
@@ -3289,11 +3293,9 @@ function renderTownBuildings() {
   const CELL_W = 100 / COLS;  // 4.17%
   const CELL_H = 100 / ROWS;  // 6.25%
   
-  // Check if a 2×2 block is free
+  // Check if a 1×1 cell is free
   function isBlockFree(gx, gy) {
-    for (let dy = 0; dy < 2; dy++)
-      for (let dx = 0; dx < 2; dx++)
-        if (gy + dy >= ROWS || gx + dx >= COLS || occupied[gy + dy][gx + dx]) return false;
+    if (gy < 0 || gx < 0 || gy >= ROWS || gx >= COLS || occupied[gy][gx]) return false;
     return true;
   }
   
@@ -3366,26 +3368,21 @@ function renderTownBuildings() {
     }
   }
   
-  // In placement or move mode, overlay valid 2×2 building zones
+  // In placement or move mode, overlay valid 1×1 building cells
   if (placementDefId !== null || movingBldId !== null) {
-    for (let py = 0; py <= ROWS - 2; py++) {
-      for (let px = 0; px <= COLS - 2; px++) {
-        let free = true;
-        for (let dy = 0; dy < 2 && free; dy++)
-          for (let dx = 0; dx < 2 && free; dx++)
-            if (py + dy >= ROWS || px + dx >= COLS || occupied[py + dy][px + dx]) free = false;
-        if (free) {
-          const isMoving = movingBldId !== null;
-          const isSelected = isMoving
-            ? (moveTargetX === px && moveTargetY === py)
-            : (selectedPlaceX === px && selectedPlaceY === py);
-          const onClick = isMoving ? `selectMovePos(${px},${py})` : `selectPlacePos(${px},${py})`;
-          html += `<div class="valid-plot ${isSelected ? 'selected' : ''}" data-px="${px}" data-py="${py}"
+    for (let py = 0; py < ROWS; py++) {
+      for (let px = 0; px < COLS; px++) {
+        if (!isBlockFree(px, py)) continue;
+        const isMoving = movingBldId !== null;
+        const isSelected = isMoving
+          ? (moveTargetX === px && moveTargetY === py)
+          : (selectedPlaceX === px && selectedPlaceY === py);
+        const onClick = isMoving ? `selectMovePos(${px},${py})` : `selectPlacePos(${px},${py})`;
+        html += `<div class="valid-plot ${isSelected ? 'selected' : ''}" data-px="${px}" data-py="${py}"
             onclick="${onClick}"
-            style="position:absolute;left:${px * CELL_W}%;bottom:${(ROWS - 2 - py) * CELL_H}%;width:${CELL_W * 2}%;height:${CELL_H * 2}%;z-index:6;">
+            style="position:absolute;left:${px * CELL_W}%;bottom:${(ROWS - 1 - py) * CELL_H}%;width:${CELL_W}%;height:${CELL_H}%;z-index:6;">
             <div class="vp-tip">${isSelected ? '✅ 按確認' : '↘️'}</div>
           </div>`;
-        }
       }
     }
   }
@@ -3587,7 +3584,7 @@ function startPlacement(defId) {
   document.getElementById('placementBar').classList.add('active');
   document.querySelector('#placementBar span').textContent = '📍 點擊地圖上綠色區域選擇位置';
   showToast('先揀位置，再按「確認」建造 🎯');
-  loadTown(); // re-render to show valid 2×2 zones
+  loadTown(); // re-render to show valid 1×1 cells
 }
 
 function selectPlacePos(px, py) {
@@ -6957,6 +6954,6 @@ if ('serviceWorker' in navigator) {
   console.log('[PWA] Service Worker not supported');
 }
 </script>
-<script src="/kids/town-four-scene.js?v=stage3"></script>
+<script src="/kids/town-four-scene.js?v=paint2"></script>
 </body>
 </html>
