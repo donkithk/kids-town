@@ -7,6 +7,17 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Existing tests always use a temp local SQLite file. Ignore any remote DB
+# variables that might be present in the operator's shell.
+for _remote_key in (
+    "TURSO_DATABASE_URL",
+    "TURSO_AUTH_TOKEN",
+    "LIBSQL_URL",
+    "LIBSQL_AUTH_TOKEN",
+    "VERCEL",
+):
+    os.environ.pop(_remote_key, None)
+
 from tests.factories import (  # noqa: E402
     TEST_ADMIN_PASSWORD,
     TEST_ADMIN_USERNAME,

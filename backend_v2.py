@@ -9,6 +9,11 @@ from datetime import datetime, timedelta, timezone, date
 import bcrypt
 from flask import Flask, request, jsonify, g, make_response, Response, session
 from flask_cors import CORS
+from kids_town_db import (
+    connect as open_database,
+    on_vercel,
+    using_remote_database,
+)
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'kids_town.db')
 app = Flask(__name__)
@@ -16,7 +21,14 @@ app.secret_key = os.environ.get('KIDS_TOWN_SECRET_KEY', 'kids-town-dev-secret-ch
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_PATH'] = '/'
+if on_vercel():
+    app.config['SESSION_COOKIE_SECURE'] = True
 CORS(app, supports_credentials=True)
+
+
+def _open_db(isolation_level=''):
+    """Open the configured database. Local default remains sqlite3 + DB_PATH."""
+    return open_database(DB_PATH, isolation_level=isolation_level)
 
 # Static files the /kids/ route may serve. Anything else (including .db/.py) is 404.
 STATIC_ALLOWED_EXT = {'.html', '.js', '.css', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.json', '.woff2', '.webp'}
@@ -35,9 +47,10 @@ PUBLIC_API = {
 
 def get_db():
     if 'db' not in g:
-        g.db = sqlite3.connect(DB_PATH)
+        g.db = _open_db()
         g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA journal_mode=WAL")
+        if not using_remote_database():
+            g.db.execute("PRAGMA journal_mode=WAL")
         g.db.execute("PRAGMA foreign_keys=ON")
     return g.db
 
@@ -155,12 +168,16 @@ def serve_root():
     path = os.path.join(DASHBOARD_DIR, 'index.html')
     if os.path.isfile(path):
         return open(path, encoding='utf-8').read()
+    if on_vercel():
+        resp = make_response('', 302)
+        resp.headers['Location'] = '/kids/'
+        return resp
     return jsonify({'error': 'index not found'}), 404
 
 
 def migrate_db():
     """Add new columns/tables if they don't exist (safe migration)."""
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     db.row_factory = sqlite3.Row
     
     # Add theme column to kids table
@@ -250,7 +267,7 @@ def migrate_db():
 
 def init_db():
     """Create tables if they don't exist."""
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     db.row_factory = sqlite3.Row
     db.executescript("""
         CREATE TABLE IF NOT EXISTS kids (
@@ -456,7 +473,7 @@ def init_db():
 
     # Migration: add expedition_type column to existing DBs
     try:
-        db2 = sqlite3.connect(DB_PATH)
+        db2 = _open_db()
         db2.execute("ALTER TABLE expeditions ADD COLUMN expedition_type TEXT DEFAULT 'explore'")
         db2.commit()
     except sqlite3.OperationalError:
@@ -470,7 +487,7 @@ def init_db():
         db2.close()
 
     # Seed quiz questions if empty
-    db3 = sqlite3.connect(DB_PATH)
+    db3 = _open_db()
     if db3.execute("SELECT COUNT(*) FROM quiz_questions").fetchone()[0] == 0:
         questions = [
             ('math', '1 + 1 = ?', '["1","2","3","4"]', 1, 10),
@@ -495,7 +512,7 @@ def init_db():
     db3.close()
 
     # Seed monsters if empty
-    db4 = sqlite3.connect(DB_PATH)
+    db4 = _open_db()
     if db4.execute("SELECT COUNT(*) FROM monsters").fetchone()[0] == 0:
         db4.execute("INSERT INTO monsters (id,name,icon,hp,atk,def,region_id,gold_reward,mat_reward) VALUES (1,'野狼','🐺',30,5,0,1,20,'{\"wood\":2}')")
         db4.execute("INSERT INTO monsters (id,name,icon,hp,atk,def,region_id,gold_reward,mat_reward) VALUES (2,'白熊','🐻‍❄️',60,10,2,2,40,'{\"brick\":2,\"fur\":1}')")
@@ -507,7 +524,7 @@ def init_db():
 def _clean_stale_expeditions():
     """Mark running expeditions past their end_time as completed (auto-timeout)."""
     try:
-        db = sqlite3.connect(DB_PATH)
+        db = _open_db()
         now_iso = datetime.utcnow().isoformat() + 'Z'
         cur = db.execute("UPDATE expeditions SET status='completed' WHERE status='running' AND end_time < ?", (now_iso,))
         if cur.rowcount > 0:
@@ -526,7 +543,7 @@ def _clean_stale_expeditions_db(db):
 
 def seed_building_defs():
     """Insert default building definitions if empty."""
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     db.row_factory = sqlite3.Row
     if db.execute("SELECT COUNT(*) FROM building_defs").fetchone()[0] > 0:
         db.close()
@@ -659,7 +676,7 @@ def _sync_skill_catalog(db):
 
 def seed_skill_defs():
     """Insert default skill definitions if empty."""
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     if db.execute("SELECT COUNT(*) FROM skill_defs").fetchone()[0] > 0:
         _sync_skill_catalog(db)
         db.commit()
@@ -826,7 +843,7 @@ def check_achievements(kid_id, db):
 
 def migrate_db_v3():
     """Add role-based auth tables (parents, admins, parent_kid, etc)."""
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     
     # Add username to kids table
     cols = [row[1] for row in db.execute("PRAGMA table_info(kids)").fetchall()]
@@ -898,7 +915,7 @@ def migrate_db_v3():
 
 def migrate_db_v4():
     """Add task_completions table for per-kid completion of global (kid_id=NULL) tasks."""
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     db.execute("""
         CREATE TABLE IF NOT EXISTS task_completions (
             task_id      INTEGER NOT NULL,
@@ -1051,7 +1068,7 @@ def bootstrap_admin_if_configured():
     username = (os.environ.get('KIDS_TOWN_BOOTSTRAP_ADMIN_USERNAME') or 'site-admin').strip().lower()
     if username == 'admin' and raw == 'admin123':
         return
-    db = sqlite3.connect(DB_PATH)
+    db = _open_db()
     try:
         if db.execute("SELECT id FROM admins LIMIT 1").fetchone():
             return
@@ -4032,7 +4049,7 @@ def _passive_lines_for(kid_id, kid, buildings):
     lines = {}
     if not targets:
         return lines
-    scratch = sqlite3.connect(DB_PATH, isolation_level=None)
+    scratch = _open_db(isolation_level=None)
     scratch.row_factory = sqlite3.Row
     scratch.execute('BEGIN')
     try:
@@ -6041,7 +6058,8 @@ def redirect_health():
 
 # ── Main ─────────────────────────────────────────────────────────
 
-if __name__ == '__main__':
+def bootstrap_runtime():
+    """Create or migrate schema, seed catalogs, and ensure the Preview kid."""
     init_db()
     migrate_db()
     migrate_db_v3()
@@ -6049,13 +6067,32 @@ if __name__ == '__main__':
     seed_building_defs()
     seed_skill_defs()
     bootstrap_admin_if_configured()
-    _preview_db = sqlite3.connect(DB_PATH)
+    _preview_db = _open_db()
     _preview_db.row_factory = sqlite3.Row
     ensure_preview_kid(_preview_db)
     _preview_db.close()
-
-    # Auto‑clean stale expeditions (status='running' but past end_time)
     _clean_stale_expeditions()
-    
+
+
+def _bootstrap_if_serverless_or_remote():
+    """Vercel imports the app; it never hits `python backend_v2.py`.
+
+    Local Preview still bootstraps only from `__main__`, so importing this
+    module does not touch kids_town.db.
+    """
+    if os.environ.get('KIDS_TOWN_SKIP_BOOTSTRAP'):
+        return
+    if app.config.get('TESTING'):
+        return
+    if on_vercel() or using_remote_database():
+        bootstrap_runtime()
+
+
+_bootstrap_if_serverless_or_remote()
+
+if __name__ == '__main__':
+    if not (on_vercel() or using_remote_database()):
+        bootstrap_runtime()
+
     print('🎮 Kids Town 3.0 Backend (Role-based Auth) on http://0.0.0.0:9123')
     app.run(host='0.0.0.0', port=9123, debug=False)

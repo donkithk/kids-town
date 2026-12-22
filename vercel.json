@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "pip install -r requirements-vercel.txt",
+  "functions": {
+    "app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{tests/**,docs/**,.git/**,kids_town.db,kids_town.db-*,**/*.md,wireframe/**,.venv/**,logs/**}"
+    }
+  }
+}
