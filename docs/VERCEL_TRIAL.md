@@ -30,6 +30,22 @@ remote URL, startup fails instead of writing an ephemeral local SQLite file.
 Local Preview (`python backend_v2.py`, ngrok) needs none of the Turso
 variables.
 
+## Remote cold-start bootstrap
+
+Vercel imports `app.py` on every cold start. A full schema migrate and seed
+is many sequential statements. When the function is far from the Turso
+region, that first-run work can exceed the initialization timeout.
+
+A brand-new empty remote database still runs the full first bootstrap. After
+that succeeds, the app writes `schema_bootstrap_version` into `system_config`.
+Later cold starts read that marker and skip the slow setup when it matches
+`SCHEMA_BOOTSTRAP_VERSION` in `backend_v2.py` (currently `1`).
+
+If you change remote schema, seeds, or catalogs and existing trial databases
+must pick up the change, bump `SCHEMA_BOOTSTRAP_VERSION` so the next cold
+start runs bootstrap again. Local `kids_town.db` startup does not use this
+marker and is unchanged.
+
 ## One-time data copy
 
 Copy from a **backup** of the play database, not by committing

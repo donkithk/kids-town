@@ -6058,8 +6058,58 @@ def redirect_health():
 
 # ── Main ─────────────────────────────────────────────────────────
 
+# Bump this when a later schema, seed, or catalog change must run again on an
+# already-bootstrapped remote database. Local SQLite ignores the marker.
+SCHEMA_BOOTSTRAP_VERSION = '1'
+_SCHEMA_BOOTSTRAP_KEY = 'schema_bootstrap_version'
+
+
+def _remote_schema_current():
+    """True when a remote database already has the latest schema marker.
+
+    Cold starts on Vercel re-run every migration and seed, one network round
+    trip per statement. Against a distant Turso region that exceeds the
+    function initialization timeout. Once bootstrap has completed, later cold
+    starts only read this marker. Local SQLite always returns False so the
+    existing kids_town.db startup path stays unchanged.
+    """
+    if not using_remote_database():
+        return False
+    db = _open_db()
+    try:
+        row = db.execute(
+            "SELECT value FROM system_config WHERE key=?",
+            (_SCHEMA_BOOTSTRAP_KEY,),
+        ).fetchone()
+        return bool(row) and str(row[0]) == SCHEMA_BOOTSTRAP_VERSION
+    except sqlite3.Error:
+        # Empty remote DBs have no system_config yet; run the first bootstrap.
+        return False
+    finally:
+        db.close()
+
+
+def _mark_remote_schema_current():
+    """Record that this remote database finished the current bootstrap."""
+    if not using_remote_database():
+        return
+    db = _open_db()
+    try:
+        db.execute(
+            "INSERT OR REPLACE INTO system_config (key, value, updated_at) "
+            "VALUES (?, ?, CURRENT_TIMESTAMP)",
+            (_SCHEMA_BOOTSTRAP_KEY, SCHEMA_BOOTSTRAP_VERSION),
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
 def bootstrap_runtime():
     """Create or migrate schema, seed catalogs, and ensure the Preview kid."""
+    if _remote_schema_current():
+        _clean_stale_expeditions()
+        return
     init_db()
     migrate_db()
     migrate_db_v3()
@@ -6072,6 +6122,7 @@ def bootstrap_runtime():
     ensure_preview_kid(_preview_db)
     _preview_db.close()
     _clean_stale_expeditions()
+    _mark_remote_schema_current()
 
 
 def _bootstrap_if_serverless_or_remote():

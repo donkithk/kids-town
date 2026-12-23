@@ -183,8 +183,162 @@ def test_flask_health_and_login_round_trip_on_remote_adapter(remote_env, monkeyp
             ("preview_kid",),
         ).fetchone()["pin"]
         assert pin.startswith("$2")
+        marker = conn.execute(
+            "SELECT value FROM system_config WHERE key=?",
+            ("schema_bootstrap_version",),
+        ).fetchone()
+        assert marker["value"] == b.SCHEMA_BOOTSTRAP_VERSION
     finally:
         conn.close()
+
+
+def _schema_marker(conn):
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            "SELECT value FROM system_config WHERE key=?",
+            ("schema_bootstrap_version",),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return None if row is None else row["value"]
+
+
+def test_empty_remote_db_runs_full_first_bootstrap(remote_env, monkeypatch):
+    monkeypatch.setenv("KIDS_TOWN_SKIP_BOOTSTRAP", "1")
+    import backend_v2 as b
+
+    conn = kids_town_db.connect("/unused/local.db")
+    try:
+        assert _schema_marker(conn) is None
+        tables = {
+            r[0]
+            for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        assert "kids" not in tables
+    finally:
+        conn.close()
+
+    b.bootstrap_runtime()
+
+    conn = kids_town_db.connect("/unused/local.db")
+    conn.row_factory = sqlite3.Row
+    try:
+        assert _schema_marker(conn) == b.SCHEMA_BOOTSTRAP_VERSION
+        kid = conn.execute(
+            "SELECT username FROM kids WHERE username=?",
+            ("preview_kid",),
+        ).fetchone()
+        assert kid["username"] == "preview_kid"
+        buildings = conn.execute("SELECT COUNT(*) AS n FROM building_defs").fetchone()["n"]
+        assert buildings > 0
+    finally:
+        conn.close()
+
+
+def test_later_remote_cold_start_skips_full_bootstrap(remote_env, monkeypatch):
+    monkeypatch.setenv("KIDS_TOWN_SKIP_BOOTSTRAP", "1")
+    import backend_v2 as b
+
+    b.bootstrap_runtime()
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("full remote bootstrap must not repeat after the marker is set")
+
+    monkeypatch.setattr(b, "init_db", fail_if_called)
+    monkeypatch.setattr(b, "migrate_db", fail_if_called)
+    monkeypatch.setattr(b, "migrate_db_v3", fail_if_called)
+    monkeypatch.setattr(b, "migrate_db_v4", fail_if_called)
+    monkeypatch.setattr(b, "seed_building_defs", fail_if_called)
+    monkeypatch.setattr(b, "seed_skill_defs", fail_if_called)
+    monkeypatch.setattr(b, "ensure_preview_kid", fail_if_called)
+
+    b.bootstrap_runtime()
+
+    conn = kids_town_db.connect("/unused/local.db")
+    try:
+        assert _schema_marker(conn) == b.SCHEMA_BOOTSTRAP_VERSION
+    finally:
+        conn.close()
+
+
+def test_outdated_remote_schema_marker_reruns_bootstrap(remote_env, monkeypatch):
+    monkeypatch.setenv("KIDS_TOWN_SKIP_BOOTSTRAP", "1")
+    import backend_v2 as b
+
+    b.bootstrap_runtime()
+    conn = kids_town_db.connect("/unused/local.db")
+    try:
+        conn.execute(
+            "UPDATE system_config SET value=? WHERE key=?",
+            ("0", "schema_bootstrap_version"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    calls = {"init_db": 0}
+    real_init = b.init_db
+
+    def counting_init():
+        calls["init_db"] += 1
+        return real_init()
+
+    monkeypatch.setattr(b, "init_db", counting_init)
+    b.bootstrap_runtime()
+    assert calls["init_db"] == 1
+
+    conn = kids_town_db.connect("/unused/local.db")
+    try:
+        assert _schema_marker(conn) == b.SCHEMA_BOOTSTRAP_VERSION
+    finally:
+        conn.close()
+
+
+def test_local_sqlite_bootstrap_ignores_remote_schema_marker(tmp_path, monkeypatch):
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    monkeypatch.delenv("LIBSQL_URL", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setenv("KIDS_TOWN_SKIP_BOOTSTRAP", "1")
+    import backend_v2 as b
+
+    db_path = str(tmp_path / "local-bootstrap.db")
+    old = b.DB_PATH
+    b.DB_PATH = db_path
+    try:
+        assert not kids_town_db.using_remote_database()
+        b.bootstrap_runtime()
+        conn = sqlite3.connect(db_path)
+        try:
+            marker = _schema_marker(conn)
+            assert marker is None
+            kid = conn.execute(
+                "SELECT username FROM kids WHERE username=?",
+                ("preview_kid",),
+            ).fetchone()
+            assert kid[0] == "preview_kid"
+        finally:
+            conn.close()
+
+        calls = {"init_db": 0}
+        real_init = b.init_db
+
+        def counting_init():
+            calls["init_db"] += 1
+            return real_init()
+
+        monkeypatch.setattr(b, "init_db", counting_init)
+        b.bootstrap_runtime()
+        assert calls["init_db"] == 1
+        conn = sqlite3.connect(db_path)
+        try:
+            assert _schema_marker(conn) is None
+        finally:
+            conn.close()
+    finally:
+        b.DB_PATH = old
 
 
 def test_tracked_kids_town_db_is_not_the_remote_target(remote_env):
