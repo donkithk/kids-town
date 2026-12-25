@@ -88,7 +88,12 @@ Fetches and hard-resets to `origin/main`, **preserves** `kids_town.db`, reinstal
 
 腳本說明：[`scripts/start-app.sh`](scripts/start-app.sh)、[`scripts/start-ngrok.sh`](scripts/start-ngrok.sh)、[`scripts/update-main.sh`](scripts/update-main.sh)、[`scripts/dev-up.sh`](scripts/dev-up.sh)（各支援 `--help`）。
 
+## Vercel trial / 遠端資料庫
+
+本機與現有 ngrok Preview **預設仍用**程式旁邊的 `kids_town.db`。只有設定了 `TURSO_DATABASE_URL`（或 `LIBSQL_URL`）才改連遠端 libSQL。Vercel 試用所需的環境變數與一次性資料複製步驟見 [`docs/VERCEL_TRIAL.md`](docs/VERCEL_TRIAL.md)。不要把 token、密碼、PIN、或含憑證的資料庫副本提交進 git。
+
 ## Tests
+
 
 API (Phase 0 security, no browser):
 

@@ -8,6 +8,7 @@ __pycache__/
 # Secrets / local env (never commit tokens)
 .env
 .env.*
+.vercel
 
 # Ops logs and local SQLite sidecars
 logs/

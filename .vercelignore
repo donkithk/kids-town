@@ -1,0 +1,12 @@
+.venv
+.git
+tests
+docs
+logs
+kids_town.db
+kids_town.db-wal
+kids_town.db-shm
+kids_town.db.bak
+*.pyc
+__pycache__
+.pytest_cache

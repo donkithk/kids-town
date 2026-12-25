@@ -23,7 +23,7 @@ def main():
     b.migrate_db_v4()
     b.seed_building_defs()
     b.seed_skill_defs()
-    db = sqlite3.connect(b.DB_PATH)
+    db = b._open_db()
     db.row_factory = sqlite3.Row
     info = b.ensure_preview_kid(db)
     db.close()
