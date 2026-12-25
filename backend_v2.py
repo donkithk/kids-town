@@ -30,6 +30,16 @@ def _open_db(isolation_level=''):
     """Open the configured database. Local default remains sqlite3 + DB_PATH."""
     return open_database(DB_PATH, isolation_level=isolation_level)
 
+
+def _close_db_conn(db):
+    """Close a connection even after a failed query. Safe to call with None."""
+    if db is None:
+        return
+    try:
+        db.close()
+    except Exception:
+        pass
+
 # Static files the /kids/ route may serve. Anything else (including .db/.py) is 404.
 STATIC_ALLOWED_EXT = {'.html', '.js', '.css', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.json', '.woff2', '.webp'}
 STATIC_DENIED_MARKERS = ('.db', '.py', '.pyc', '.pyo', '.env', '.pem', '.key', '.sql')
@@ -56,8 +66,7 @@ def get_db():
 
 def close_db(exception=None):
     db = g.pop('db', None)
-    if db is not None:
-        db.close()
+    _close_db_conn(db)
 
 app.teardown_appcontext(close_db)
 
@@ -179,90 +188,91 @@ def migrate_db():
     """Add new columns/tables if they don't exist (safe migration)."""
     db = _open_db()
     db.row_factory = sqlite3.Row
-    
-    # Add theme column to kids table
-    kid_cols = [row[1] for row in db.execute("PRAGMA table_info(kids)").fetchall()]
-    if 'theme' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN theme TEXT DEFAULT ''")
-    if 'starter_granted' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN starter_granted INTEGER DEFAULT 0")
-    
-    # Check tasks table columns
-    cols = [row[1] for row in db.execute("PRAGMA table_info(tasks)").fetchall()]
-    if 'category' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN category TEXT DEFAULT ''")
-    if 'description' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN description TEXT DEFAULT ''")
-    if 'recurring' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN recurring TEXT DEFAULT ''")  # daily/weekly/weekdays
-    if 'due_date' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN due_date TEXT")
-    if 'pending_approval' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN pending_approval INTEGER DEFAULT 0")
-    if 'pending_rewards' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN pending_rewards TEXT")
-    if 'reject_reason' not in cols:
-        db.execute("ALTER TABLE tasks ADD COLUMN reject_reason TEXT")
-    
-    # Achievements table
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS achievements (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            kid_id      INTEGER NOT NULL,
-            badge       TEXT    NOT NULL,
-            title       TEXT    NOT NULL,
-            description TEXT,
-            earned_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (kid_id) REFERENCES kids(id) ON DELETE CASCADE
-        )
-    """)
-    
-    # Streak tracking
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS streaks (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            kid_id      INTEGER NOT NULL UNIQUE,
-            current_streak INTEGER DEFAULT 0,
-            best_streak INTEGER DEFAULT 0,
-            last_active_date TEXT,
-            FOREIGN KEY (kid_id) REFERENCES kids(id) ON DELETE CASCADE
-        )
-    """)
-    
-    _canonicalize_building_def_materials(db)
-    _apply_guild_onboard_recipe(db)
-    _migrate_inventory_item_types(db)
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS farm_claims (
-            kid_id     INTEGER PRIMARY KEY,
-            claim_date TEXT    NOT NULL,
-            FOREIGN KEY (kid_id) REFERENCES kids(id) ON DELETE CASCADE
-        )
-    """)
-    
-    # Character stats (experience, level, abilities)
-    if 'experience' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN experience INTEGER DEFAULT 0")
-    if 'level' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN level INTEGER DEFAULT 1")
-    if 'stat_points' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN stat_points INTEGER DEFAULT 0")
-    if 'ability_str' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN ability_str INTEGER DEFAULT 0")   # 臂力 💪
-    if 'ability_int' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN ability_int INTEGER DEFAULT 0")   # 知識 📖
-    if 'ability_spd' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN ability_spd INTEGER DEFAULT 0")   # 速度 💨
-    if 'ability_crt' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN ability_crt INTEGER DEFAULT 0")   # 創意 🎨
-    if 'ability_brv' not in kid_cols:
-        db.execute("ALTER TABLE kids ADD COLUMN ability_brv INTEGER DEFAULT 0")   # 勇氣 ⚔️
+    try:
+        # Add theme column to kids table
+        kid_cols = [row[1] for row in db.execute("PRAGMA table_info(kids)").fetchall()]
+        if 'theme' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN theme TEXT DEFAULT ''")
+        if 'starter_granted' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN starter_granted INTEGER DEFAULT 0")
 
-    _drop_library_task_bonus(db)
-    _sync_skill_catalog(db)
+        # Check tasks table columns
+        cols = [row[1] for row in db.execute("PRAGMA table_info(tasks)").fetchall()]
+        if 'category' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN category TEXT DEFAULT ''")
+        if 'description' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN description TEXT DEFAULT ''")
+        if 'recurring' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN recurring TEXT DEFAULT ''")  # daily/weekly/weekdays
+        if 'due_date' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN due_date TEXT")
+        if 'pending_approval' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN pending_approval INTEGER DEFAULT 0")
+        if 'pending_rewards' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN pending_rewards TEXT")
+        if 'reject_reason' not in cols:
+            db.execute("ALTER TABLE tasks ADD COLUMN reject_reason TEXT")
 
-    db.commit()
-    db.close()
+        # Achievements table
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS achievements (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                kid_id      INTEGER NOT NULL,
+                badge       TEXT    NOT NULL,
+                title       TEXT    NOT NULL,
+                description TEXT,
+                earned_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (kid_id) REFERENCES kids(id) ON DELETE CASCADE
+            )
+        """)
+
+        # Streak tracking
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS streaks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                kid_id      INTEGER NOT NULL UNIQUE,
+                current_streak INTEGER DEFAULT 0,
+                best_streak INTEGER DEFAULT 0,
+                last_active_date TEXT,
+                FOREIGN KEY (kid_id) REFERENCES kids(id) ON DELETE CASCADE
+            )
+        """)
+
+        _canonicalize_building_def_materials(db)
+        _apply_guild_onboard_recipe(db)
+        _migrate_inventory_item_types(db)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS farm_claims (
+                kid_id     INTEGER PRIMARY KEY,
+                claim_date TEXT    NOT NULL,
+                FOREIGN KEY (kid_id) REFERENCES kids(id) ON DELETE CASCADE
+            )
+        """)
+
+        # Character stats (experience, level, abilities)
+        if 'experience' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN experience INTEGER DEFAULT 0")
+        if 'level' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN level INTEGER DEFAULT 1")
+        if 'stat_points' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN stat_points INTEGER DEFAULT 0")
+        if 'ability_str' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN ability_str INTEGER DEFAULT 0")   # 臂力 💪
+        if 'ability_int' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN ability_int INTEGER DEFAULT 0")   # 知識 📖
+        if 'ability_spd' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN ability_spd INTEGER DEFAULT 0")   # 速度 💨
+        if 'ability_crt' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN ability_crt INTEGER DEFAULT 0")   # 創意 🎨
+        if 'ability_brv' not in kid_cols:
+            db.execute("ALTER TABLE kids ADD COLUMN ability_brv INTEGER DEFAULT 0")   # 勇氣 ⚔️
+
+        _drop_library_task_bonus(db)
+        _sync_skill_catalog(db)
+
+        db.commit()
+    finally:
+        _close_db_conn(db)
 
 
 def init_db():
@@ -523,6 +533,7 @@ def init_db():
 
 def _clean_stale_expeditions():
     """Mark running expeditions past their end_time as completed (auto-timeout)."""
+    db = None
     try:
         db = _open_db()
         now_iso = datetime.utcnow().isoformat() + 'Z'
@@ -530,9 +541,10 @@ def _clean_stale_expeditions():
         if cur.rowcount > 0:
             print(f'   Cleaned {cur.rowcount} stale expedition(s)')
         db.commit()
-        db.close()
     except Exception as e:
         print(f'   [warn] _clean_stale_expeditions: {e}')
+    finally:
+        _close_db_conn(db)
 
 
 def _clean_stale_expeditions_db(db):
@@ -1084,6 +1096,12 @@ def bootstrap_admin_if_configured():
 
 def _is_default_admin_login(username, password):
     return username == 'admin' and password == 'admin123'
+
+
+@app.before_request
+def bootstrap_api_runtime():
+    """Open Turso only for API requests, never for pictures, CSS, or JS."""
+    _ensure_serverless_bootstrap_for_api()
 
 
 @app.before_request
@@ -6056,6 +6074,21 @@ def serve_character_panel():
 def redirect_health():
     return '<script>window.location.href="/dashboard/?tab=health"</script><a href="/dashboard/?tab=health">Health Dashboard</a>'
 
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(exc):
+    """Return JSON for API failures so the login page does not treat HTML 500 as a bad PIN."""
+    from werkzeug.exceptions import HTTPException
+
+    if isinstance(exc, HTTPException):
+        if (request.path or '').startswith('/api'):
+            return jsonify({'error': exc.description or 'Request failed'}), exc.code or 500
+        return exc.get_response()
+    app.logger.exception('Unhandled Kids Town error')
+    if (request.path or '').startswith('/api'):
+        return jsonify({'error': '伺服器錯誤，請稍後再試。'}), 500
+    return jsonify({'error': '伺服器錯誤，請稍後再試。'}), 500
+
 # ── Main ─────────────────────────────────────────────────────────
 
 # Bump this when a later schema, seed, or catalog change must run again on an
@@ -6117,29 +6150,41 @@ def bootstrap_runtime():
     seed_building_defs()
     seed_skill_defs()
     bootstrap_admin_if_configured()
-    _preview_db = _open_db()
-    _preview_db.row_factory = sqlite3.Row
-    ensure_preview_kid(_preview_db)
-    _preview_db.close()
+    _preview_db = None
+    try:
+        _preview_db = _open_db()
+        _preview_db.row_factory = sqlite3.Row
+        ensure_preview_kid(_preview_db)
+    finally:
+        _close_db_conn(_preview_db)
     _clean_stale_expeditions()
     _mark_remote_schema_current()
 
 
-def _bootstrap_if_serverless_or_remote():
-    """Vercel imports the app; it never hits `python backend_v2.py`.
+_serverless_bootstrap_done = False
 
-    Local Preview still bootstraps only from `__main__`, so importing this
-    module does not touch kids_town.db.
+
+def _ensure_serverless_bootstrap_for_api():
+    """Bootstrap a Vercel/remote process on the first API request.
+
+    Importing this module must not open Turso. Vercel serves `/kids/` pictures,
+    CSS, and JS from the same function, and one page load fans out into many
+    parallel requests. Local Preview still bootstraps from `__main__`.
     """
+    global _serverless_bootstrap_done
+    if _serverless_bootstrap_done:
+        return
     if os.environ.get('KIDS_TOWN_SKIP_BOOTSTRAP'):
         return
     if app.config.get('TESTING'):
         return
-    if on_vercel() or using_remote_database():
-        bootstrap_runtime()
-
-
-_bootstrap_if_serverless_or_remote()
+    if not (on_vercel() or using_remote_database()):
+        return
+    path = request.path or ''
+    if not path.startswith('/api'):
+        return
+    bootstrap_runtime()
+    _serverless_bootstrap_done = True
 
 if __name__ == '__main__':
     if not (on_vercel() or using_remote_database()):

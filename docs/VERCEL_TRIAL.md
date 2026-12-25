@@ -38,12 +38,17 @@ region, that first-run work can exceed the initialization timeout.
 
 A brand-new empty remote database still runs the full first bootstrap. After
 that succeeds, the app writes `schema_bootstrap_version` into `system_config`.
-Later cold starts read that marker and skip the slow setup when it matches
+Later API cold starts read that marker and skip the slow setup when it matches
 `SCHEMA_BOOTSTRAP_VERSION` in `backend_v2.py` (currently `1`).
 
+Importing the app does not open Turso. `/kids/` pictures, CSS, and JS are
+served without a database connection or stale-expedition cleanup. The first
+`/api/` request on that process bootstraps if needed. API failures return
+JSON so a 500 is not shown as a wrong PIN.
+
 If you change remote schema, seeds, or catalogs and existing trial databases
-must pick up the change, bump `SCHEMA_BOOTSTRAP_VERSION` so the next cold
-start runs bootstrap again. Local `kids_town.db` startup does not use this
+must pick up the change, bump `SCHEMA_BOOTSTRAP_VERSION` so the next API
+cold start runs bootstrap again. Local `kids_town.db` startup does not use this
 marker and is unchanged.
 
 ## One-time data copy

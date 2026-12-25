@@ -341,6 +341,125 @@ def test_local_sqlite_bootstrap_ignores_remote_schema_marker(tmp_path, monkeypat
         b.DB_PATH = old
 
 
+def test_importing_remote_app_does_not_open_the_database(tmp_path):
+    db_path = tmp_path / "import-remote.db"
+    env = os.environ.copy()
+    env["TURSO_DATABASE_URL"] = f"file:{db_path}"
+    env.pop("TURSO_AUTH_TOKEN", None)
+    env.pop("LIBSQL_URL", None)
+    env.pop("LIBSQL_AUTH_TOKEN", None)
+    env.pop("VERCEL", None)
+    env.pop("KIDS_TOWN_SKIP_BOOTSTRAP", None)
+    script = r"""
+import kids_town_db
+opens = []
+real = kids_town_db.connect
+
+def wrapped(*args, **kwargs):
+    opens.append(1)
+    return real(*args, **kwargs)
+
+kids_town_db.connect = wrapped
+import backend_v2
+print(len(opens))
+"""
+    result = __import__("subprocess").run(
+        [os.environ.get("PYTHON", "python3"), "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "0"
+    assert not db_path.exists()
+
+
+def test_static_requests_do_not_open_remote_database(remote_env, monkeypatch):
+    monkeypatch.delenv("KIDS_TOWN_SKIP_BOOTSTRAP", raising=False)
+    import backend_v2 as b
+
+    opens = {"n": 0}
+    real_open = b._open_db
+
+    def counting_open(*args, **kwargs):
+        opens["n"] += 1
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(b, "_open_db", counting_open)
+    old_testing = b.app.config.get("TESTING")
+    b.app.config["TESTING"] = False
+    try:
+        client = b.app.test_client()
+        for url in (
+            "/kids/?art=abc",
+            "/kids/",
+            "/kids/index.html",
+            "/kids/town-four-scene.css",
+            "/kids/town-four-scene.js",
+            "/assets-c/login-hero.png",
+            "/assets-c/house.png",
+        ):
+            response = client.get(url)
+            assert response.status_code == 200, url
+        assert opens["n"] == 0
+    finally:
+        b.app.config["TESTING"] = old_testing
+
+
+def test_failed_stale_expedition_cleanup_closes_connection(monkeypatch):
+    import backend_v2 as b
+
+    closed = {"n": 0}
+
+    class BoomConn:
+        def execute(self, *_args, **_kwargs):
+            raise sqlite3.OperationalError("cleanup failed")
+
+        def commit(self):
+            raise AssertionError("commit should not run after execute failure")
+
+        def close(self):
+            closed["n"] += 1
+
+    monkeypatch.setattr(b, "_open_db", lambda *_args, **_kwargs: BoomConn())
+    b._clean_stale_expeditions()
+    assert closed["n"] == 1
+
+
+def test_login_server_error_returns_json_not_credential_failure(remote_env, monkeypatch):
+    monkeypatch.setenv("KIDS_TOWN_SKIP_BOOTSTRAP", "1")
+    import backend_v2 as b
+
+    b.bootstrap_runtime()
+
+    def boom():
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(b, "get_db", boom)
+    old_testing = b.app.config.get("TESTING")
+    old_propagate = b.app.config.get("PROPAGATE_EXCEPTIONS")
+    b.app.config["TESTING"] = True
+    b.app.config["PROPAGATE_EXCEPTIONS"] = False
+    b.app.config["SECRET_KEY"] = "remote-adapter-test-secret"
+    try:
+        client = b.app.test_client()
+        response = client.post(
+            "/api/auth/login",
+            json={"username": "synth_kid", "password": "1357"},
+        )
+        assert response.status_code == 500
+        assert response.is_json
+        payload = response.get_json()
+        assert payload["error"] == "伺服器錯誤，請稍後再試。"
+        assert "PIN" not in payload["error"]
+        assert "密碼" not in payload["error"]
+    finally:
+        b.app.config["TESTING"] = old_testing
+        b.app.config["PROPAGATE_EXCEPTIONS"] = old_propagate
+
+
 def test_tracked_kids_town_db_is_not_the_remote_target(remote_env):
     before = None
     if os.path.isfile(PROD_DB):
